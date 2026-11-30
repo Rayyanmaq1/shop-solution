@@ -34,3 +34,9 @@ export { getListingImage, uploadListingImage } from "./services/images";
 export { readActor, type Actor, type Permission } from "./access";
 export { MarketplaceError } from "./errors";
 export { marketplaceRoutes } from "./api-handlers";
+
+// Developer docs at /docs/marketplace.
+export { DocsLayout } from "../components/docs/docs-layout";
+export { DocsContent } from "../components/docs/docs-content";
+export { docPages } from "../docs/navigation";
+export { openApiJsonResponse, openApiYamlResponse } from "./docs";

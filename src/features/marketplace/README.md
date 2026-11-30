@@ -7,6 +7,7 @@ Owned by the Marketplace team: seller onboarding, seller listings with moderatio
 Implemented on the [canonical shop schema](../../../prisma/schema.prisma). There is no Marketplace-specific table or migration. This feature reads and writes the shared `Seller`, `Product`, `Offer`, `OfferItem` and `InventoryBalance` models described in the [shared shop data model](../../../docs/commerce/README.md).
 
 - **API:** `/api/v1/marketplace/*`, contract 3.0.0 ([OpenAPI](api/openapi.yaml)).
+- **Developer docs:** `/docs/marketplace` on the running site, with a quick start, API pages with examples, and team integration. Sources: [`docs/navigation.ts`](docs/navigation.ts) and [`components/docs/`](components/docs/).
 - **UI:** seller dashboard at `/seller`. It covers sign-in (interim), shop setup, listing products with variations and images, sales, and shop details.
 - **Moderation:** API only. Admin & Identity builds the moderation pages (agreed in session 6).
 
@@ -22,22 +23,36 @@ MARKETPLACE_MODERATOR_EMAILS="you@example.com"   # may approve shops and offers
 MARKETPLACE_IMAGE_DIR=""                          # empty: .data/marketplace-images
 ```
 
-Open `/seller`, create an account, set up a shop and list a product. Listing needs at least one row in `Category`. Marketplace only reads categories, and the repository has no seed yet. For a local database only:
+### Sample data
 
-```sql
-INSERT INTO category (id, slug, name) VALUES ('cat_home', 'home-kitchen', 'Home & Kitchen');
+```sh
+# .env: MARKETPLACE_SEED_PASSWORD="choose-a-local-password" (at least 8 characters)
+pnpm db:deploy
+pnpm marketplace:seed
 ```
+
+This adds 8 categories and 12 verified shops with 96 approved products, including variants and sold-out items. All names are made up and the images are generated placeholders. The [script](../../../scripts/marketplace-seed.ts) uses the Marketplace services, so the normal rules apply; the data is in [`utils/sample-catalog.ts`](utils/sample-catalog.ts).
+
+- It only runs when `DATABASE_URL` points at localhost, and never with `NODE_ENV=production`.
+- It can run again: existing sample shops and products are skipped and other data is left alone.
+- Sign in at `/seller` as `seed-seller-01@example.test` to `seed-seller-12@example.test` with your `MARKETPLACE_SEED_PASSWORD`. Changing the variable later does not change existing accounts.
+- Image files stay in the local image directory, so each developer seeds their own database.
+
+### Your own shop
+
+Open `/seller`, create an account, set up a shop and list a product. Listing needs at least one row in `Category`; Marketplace itself only reads categories, and the sample data adds some locally.
 
 To make the listing public, sign in as a moderator and call `POST /api/v1/marketplace/sellers/{sellerId}/approve` and `POST /api/v1/marketplace/offers/{offerId}/approve`. The offer then appears in `GET /api/v1/marketplace/catalog/offers`.
 
-| Variable                       | Purpose                                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------ |
-| `MARKETPLACE_MODERATOR_EMAILS` | Interim: comma-separated e-mails that may verify shops and moderate offers.                |
-| `MARKETPLACE_IMAGE_DIR`        | Interim local directory for image bytes. Defaults to `.data/marketplace-images` (ignored). |
+| Variable                       | Purpose                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `MARKETPLACE_MODERATOR_EMAILS` | Interim: comma-separated e-mails that may verify shops and moderate offers.                     |
+| `MARKETPLACE_SEED_PASSWORD`    | Local only: password of the sample sellers created by `pnpm marketplace:seed`. Never commit it. |
+| `MARKETPLACE_IMAGE_DIR`        | Interim local directory for image bytes. Defaults to `.data/marketplace-images` (ignored).      |
 
 ## Public contract
 
-- **OpenAPI:** [api/openapi.yaml](api/openapi.yaml), also served at `/api/v1/marketplace/openapi.yaml` and `/api/v1/marketplace/openapi.json`. It is generated from the Zod schemas the routes validate with ([api/openapi.ts](api/openapi.ts)). After changing a schema or route, run `node --import tsx scripts/export-marketplace-contract.ts` and commit the YAML. `tests/contract.test.ts` fails when the YAML is stale or a route and the document disagree.
+- **OpenAPI:** [api/openapi.yaml](api/openapi.yaml), also served at `/api/v1/marketplace/openapi.yaml` and `/api/v1/marketplace/openapi.json`. `/docs/marketplace/openapi.yaml` and `.json` serve the same contract with the complete server address, ready for Postman. It is generated from the Zod schemas the routes validate with ([api/openapi.ts](api/openapi.ts)). After changing a schema or route, run `node --import tsx scripts/export-marketplace-contract.ts` and commit the YAML. `tests/contract.test.ts` fails when the YAML is stale or a route and the document disagree.
 - **In-app callers** (Storefront, Search & Recommendations, Analytics) import the same operations from `@/features/marketplace/server`. Server code doesn't fetch these routes over HTTP.
 
 Conventions: IDs are the canonical `cuid` IDs, without prefixes. Money is integer minor units, VAT included (`1999` = EUR 19.99), EUR only for now. Timestamps are ISO 8601 UTC. Success bodies are `{ data }`; failures are `{ error: { code, message, fieldErrors? } }`. Statuses are lowercase on the wire.
@@ -120,24 +135,24 @@ Code layout follows the [feature guide](../../../docs/feature-guide.md):
 | `components/`                                           | Seller dashboard; `variant-editor.tsx` (options → variants), `details-editor.tsx` |
 | `utils/variant-options.ts`, `utils/category-presets.ts` | Option combinations and labels; suggested options and details per category        |
 
-**Depends on:** Admin & Identity (Better Auth session; `readShopActor` and `checkShopPermission` once published; moderation pages; catalog categories). **Consumers:** Storefront and Search & Recommendations (catalog reads), Analytics (catalog and sales reads). Checkout writes the orders that `listSales` reads.
+**Depends on:** Admin & Identity (Better Auth session; `readShopActor` and `checkShopPermission` are published but not used here yet; moderation pages; catalog categories). **Consumers:** Storefront and Search & Recommendations (catalog reads), Analytics (catalog and sales reads). Checkout writes the orders that `listSales` reads.
 
 ### Interim choices
 
 Each is in one place, so it can be swapped without touching callers.
 
-| Topic         | Today                                                                                                           | Replace when                                                    |
-| ------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Session       | `server/access.ts` calls `@/server/auth` directly                                                               | Admin & Identity exports `readShopActor`                        |
-| Moderators    | E-mails in `MARKETPLACE_MODERATOR_EMAILS` (`permissionsFor`)                                                    | Admin & Identity exports `checkShopPermission` and grants roles |
-| Login UI      | A sign-in and sign-up card on `/seller` using Admin & Identity's `authClient` (`components/seller-sign-in.tsx`) | The shared `/login` page exists                                 |
-| Image storage | Local disk (`server/repositories/image-store.ts`, `MARKETPLACE_IMAGE_DIR`)                                      | The class picks object storage                                  |
+| Topic         | Today                                                                                                           | Replace when                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Session       | `server/access.ts` calls `@/server/auth` directly                                                               | Follow-up: `readShopActor` is available now                                                  |
+| Moderators    | E-mails in `MARKETPLACE_MODERATOR_EMAILS` (`permissionsFor`)                                                    | Follow-up: `checkShopPermission` with `sellers:verify` and `offers:approve` is available now |
+| Login UI      | A sign-in and sign-up card on `/seller` using Admin & Identity's `authClient` (`components/seller-sign-in.tsx`) | Follow-up: the shared `/login` page is available now                                         |
+| Image storage | Local disk (`server/repositories/image-store.ts`, `MARKETPLACE_IMAGE_DIR`)                                      | The class picks object storage                                                               |
 
 ### Open decisions
 
 1. **Commission and payouts.** The schema has no commission rate, payout, or Accounting acknowledgement per order line. The earlier draft stored `invoiceStatus` and `invoiceId` on its own sale table. If Accounting needs a seller-side record, attach it to `OrderLine` through an agreed relation.
 2. **Who creates products.** Marketplace creates a `draft` `Product` for each new listing and activates it on approval. Catalog editing belongs provisionally to Admin & Identity. Agree whether sellers may create products and how a seller offers an existing product. There is no operation for that yet.
-3. **Categories.** There is no category writer or seed. Listing needs at least one category.
+3. **Categories.** No team manages categories yet. Listing needs at least one; `pnpm marketplace:seed` adds some to a local database only.
 4. **Stock authority.** Inventory ownership is unassigned. Marketplace writes only `onHand` for its sellers' items and never `held`.
 5. **Variant order.** `ProductVariant` and `OfferItem` have no position column, so items are returned in creation order. A seller's reordering of variations is not kept.
 6. **Image storage** and cleanup of uploads that were never attached.
@@ -149,7 +164,7 @@ Each is in one place, so it can be swapped without touching callers.
 pnpm docs:check
 pnpm lint
 pnpm typecheck
-pnpm test        # src/features/marketplace/tests: rules, schemas, access, dashboard logic, contract
+pnpm test        # src/features/marketplace/tests: rules, schemas, access, dashboard logic, options, sample data, docs, contract
 pnpm build
 ```
 
