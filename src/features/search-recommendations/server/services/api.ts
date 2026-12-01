@@ -1,5 +1,5 @@
 import "server-only";
-import { checkIdentityPermission } from "@/features/admin-identity/server";
+import { checkShopPermission } from "@/features/admin-identity/server";
 import { randomUUID } from "node:crypto";
 import { endpointDefinitions } from "../../docs/endpoints";
 import { ZodError } from "zod";
@@ -10,14 +10,14 @@ import {
   recommendationQuerySchema,
 } from "../../schemas/contracts";
 import type { OfferSource, PurchaseSource } from "../../types/discovery";
+import { catalogOfferSource } from "../repositories/catalog-source";
+import { orderPurchaseSource } from "../repositories/purchase-source";
 import {
   createCatalogLoader,
   createPurchaseLoader,
+  purchasesFromSource,
+  snapshotFromSource,
 } from "../repositories/snapshots";
-import {
-  mockOfferSource,
-  mockPurchaseSource,
-} from "../repositories/mock-sources";
 import { search, facets, autocomplete, publicItem } from "./discovery";
 import { similar, alsoBought, sourceProduct } from "./recommendations";
 import { DiscoveryError } from "./errors";
@@ -39,18 +39,20 @@ const moderationFailures = {
     503,
     "Could not check offer moderation permission.",
   ),
-  invalid: new DiscoveryError(
-    "IDENTITY_INVALID_RESPONSE",
-    502,
-    "Identity rejected the permission check unexpectedly.",
-  ),
 };
 export function createDiscoveryApi(
   offers: OfferSource,
   purchases: PurchaseSource,
+  options?: { cache?: boolean },
 ) {
-  const catalog = createCatalogLoader(offers),
-    purchaseGroups = createPurchaseLoader(purchases);
+  const catalog =
+    options?.cache === false
+      ? () => snapshotFromSource(offers)
+      : createCatalogLoader(offers);
+  const purchaseGroups =
+    options?.cache === false
+      ? () => purchasesFromSource(purchases)
+      : createPurchaseLoader(purchases);
   return async (operation: Operation, request: Request): Promise<Response> => {
     const requestId = randomUUID(),
       started = performance.now();
@@ -72,11 +74,12 @@ export function createDiscoveryApi(
       if (operation === "search") {
         const q = searchQuerySchema.parse(params);
         if (q.scope === "moderation") {
-          const permission = await checkIdentityPermission(
-            request,
+          const permission = await checkShopPermission(
+            request.headers,
             "offers:approve",
           );
-          if (permission !== "allowed") throw moderationFailures[permission];
+          if (permission.kind !== "allowed")
+            throw moderationFailures[permission.kind];
           data = search((await catalog()).moderation, q, (offer) => ({
             ...publicItem(offer),
             status: offer.status,
@@ -148,6 +151,7 @@ export function createDiscoveryApi(
   };
 }
 export const handleDiscoveryRequest = createDiscoveryApi(
-  mockOfferSource,
-  mockPurchaseSource,
+  catalogOfferSource,
+  orderPurchaseSource,
+  { cache: false },
 );

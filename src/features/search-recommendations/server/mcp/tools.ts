@@ -24,7 +24,7 @@ const descriptions: Record<ToolName, string> = {
   similar:
     'Find alternatives to an active product, e.g. productId="prd_1" from search. Ranks same-category products by shared attributes and price difference, excluding the source. Missing or hidden source returns 404. Returns items, possibly empty. Not purchase evidence.',
   also_bought:
-    'Find products occurring with productId (e.g. "prd_1") in synthetic purchase groups. Returns items ranked by co-occurrence, excluding the source. Missing/hidden source returns 404. No evidence means empty items: do not substitute similarity or claim real customer behavior.',
+    "Find products that share a paid, non-cancelled order with productId. Returns items ranked by co-occurrence, excluding the source. Missing or hidden source returns 404. No evidence means empty items: do not substitute similarity or invent purchases.",
 };
 function definition(name: ToolName) {
   const key = name === "also_bought" ? "also-bought" : name;

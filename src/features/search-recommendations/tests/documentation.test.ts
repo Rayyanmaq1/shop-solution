@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { endpointDefinitions } from "../docs/endpoints";
 import { docPages } from "../docs/navigation";
 import { createOpenApiDocument } from "../docs/openapi";
@@ -12,6 +12,21 @@ import { GET as facetsRoute } from "@/app/api/v1/search/facets/route";
 import { GET as autocompleteRoute } from "@/app/api/v1/search/autocomplete/route";
 import { GET as similarRoute } from "@/app/api/v1/recommendations/similar/route";
 import { GET as alsoBoughtRoute } from "@/app/api/v1/recommendations/also-bought/route";
+
+vi.mock("../server/repositories/catalog-source", async () => {
+  const { createMockOffers } =
+    await import("../server/repositories/mock-sources");
+  return {
+    catalogOfferSource: { loadOffers: async () => createMockOffers() },
+  };
+});
+
+vi.mock("../server/repositories/purchase-source", async () => {
+  const { mockPurchaseSource } =
+    await import("../server/repositories/mock-sources");
+  return { orderPurchaseSource: mockPurchaseSource };
+});
+
 const routes = {
   search: searchRoute,
   facets: facetsRoute,
@@ -52,12 +67,14 @@ describe("documentation matches HTTP contracts", () => {
       for (const parameter of operation.parameters)
         expect(parameter.schema).toBeDefined();
       expect(operation.security).toEqual(
-        search ? [{}, { identitySession: [] }] : [],
+        search ? [{}, { shopSession: [] }] : [],
       );
-      if (search)
+      if (search) {
         expect(Object.keys(operation.responses)).toEqual(
-          expect.arrayContaining(["401", "403", "502", "503"]),
+          expect.arrayContaining(["401", "403", "503"]),
         );
+        expect(operation.responses).not.toHaveProperty("502");
+      }
     }
     expect(new Set(docPages.map((p) => p.slug)).size).toBe(docPages.length);
   });

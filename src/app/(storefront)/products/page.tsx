@@ -17,7 +17,9 @@ import {
   productCategories,
   getProductsByCategory,
 } from "@/features/storefront/data/products";
+import { searchCatalog } from "@/features/storefront/server/services/catalog-search";
 import { ROUTES, categoryUrl } from "@/features/storefront/utils/routes";
+import { shopSearch } from "@/features/storefront/utils/shop-search";
 
 export const metadata: Metadata = {
   title: "Products | ERP Storefront",
@@ -47,19 +49,33 @@ function FilterLink({
 export default async function ProductsPage(props: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { category, simulate } = await props.searchParams;
+  const { category, simulate, q } = await props.searchParams;
+  const query = typeof q === "string" ? q.trim() : "";
   const activeCategory =
-    typeof category === "string" && productCategories.includes(category)
+    query.length === 0 &&
+    typeof category === "string" &&
+    productCategories.includes(category)
       ? category
       : null;
 
-  const hasError = simulate === "error";
-  const products =
-    simulate === "empty"
-      ? []
-      : activeCategory
-        ? getProductsByCategory(activeCategory)
-        : mockProducts;
+  const catalog = query.length > 0 ? await searchCatalog(query) : null;
+  const shopMatches = query.length > 0 ? shopSearch(mockProducts, query) : null;
+  const catalogItems =
+    catalog?.status === "ok" && catalog.items.length > 0 ? catalog.items : null;
+  const hasError =
+    simulate === "error" ||
+    (catalog?.status === "error" && (shopMatches?.length ?? 0) === 0);
+  const products = hasError
+    ? []
+    : catalogItems
+      ? catalogItems
+      : shopMatches
+        ? shopMatches
+        : simulate === "empty"
+          ? []
+          : activeCategory
+            ? getProductsByCategory(activeCategory)
+            : mockProducts;
 
   return (
     <div className="max-w-screen-xl mx-auto px-4 py-8 flex flex-col gap-6">
@@ -116,7 +132,9 @@ export default async function ProductsPage(props: {
           className="text-lg font-semibold"
           style={{ color: "var(--color-text-main)" }}
         >
-          {activeCategory ?? "All products"}
+          {query.length > 0
+            ? `Results for “${query}”`
+            : (activeCategory ?? "All products")}
           {!hasError && (
             <span
               className="font-normal"
@@ -141,12 +159,16 @@ export default async function ProductsPage(props: {
             className="card p-6 text-sm"
             style={{ color: "var(--color-text-muted)" }}
           >
-            No products available at the moment.
+            {query.length > 0
+              ? `No products matched “${query}”.`
+              : "No products available at the moment."}
           </p>
         ) : (
           <ul className="product-grid">
             {products.map((product) => (
-              <li key={product.productId}>
+              <li
+                key={"offerId" in product ? product.offerId : product.productId}
+              >
                 <ProductCard product={product} />
               </li>
             ))}

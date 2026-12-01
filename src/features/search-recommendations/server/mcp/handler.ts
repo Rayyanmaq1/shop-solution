@@ -28,7 +28,7 @@ export const mcpHandler = createMcpHandler(
       "erp://search-recommendations/openapi",
       {
         description:
-          "OpenAPI 3.1 contract for the mock-backed Search & Recommendations API.",
+          "OpenAPI 3.1 contract for the Search & Recommendations API.",
         mimeType: "application/yaml",
       },
       async (uri) => ({

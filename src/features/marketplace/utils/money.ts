@@ -22,3 +22,9 @@ export function parseStock(text: string): number | null {
   const value = text.trim();
   return /^\d+$/.test(value) ? Number(value) : null;
 }
+
+/** "2026-11-30T10:00:00.000Z" → "30 Nov 2026", in the viewer's time zone. */
+export const formatDate = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(
+    new Date(iso),
+  );

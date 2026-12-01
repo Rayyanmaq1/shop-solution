@@ -36,7 +36,7 @@ test("starts in the empty state without calling the API", async ({ page }) => {
   await page.goto(workbench);
 
   await expect(
-    page.getByText("Enter a phrase to search the mock catalog."),
+    page.getByText("Enter a phrase to search the catalog."),
   ).toBeVisible();
   await expect(
     page.getByText("Enter a product ID to inspect recommendations."),

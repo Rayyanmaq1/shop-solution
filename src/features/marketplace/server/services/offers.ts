@@ -454,6 +454,29 @@ export async function listSellerOffers(sellerId: string): Promise<Offer[]> {
 }
 
 /**
+ * Full catalog for Search. Public uses the public-offer rule. Moderation
+ * returns active, pending, rejected, and blocked offers that still have an
+ * active item. Removed and draft offers are excluded. Not an HTTP route.
+ */
+const discoveryLimit = 10_001;
+const moderationOffer = {
+  status: { in: ["ACTIVE", "PENDING", "REJECTED", "BLOCKED"] },
+  items: { some: { active: true } },
+} satisfies Prisma.OfferWhereInput;
+
+export async function listDiscoveryOffers(
+  scope: "public" | "moderation",
+): Promise<Offer[]> {
+  const rows = await db.offer.findMany({
+    where: scope === "public" ? publicOffer : moderationOffer,
+    include: offerInclude,
+    orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+    take: discoveryLimit,
+  });
+  return rows.map(toOffer);
+}
+
+/**
  * Catalog feed for Search and Storefront: every public offer, oldest change
  * first (updatedAt, then offerId), with an opaque cursor.
  */

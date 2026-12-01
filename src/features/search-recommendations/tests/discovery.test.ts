@@ -197,11 +197,13 @@ describe("public discovery contracts", () => {
   });
 });
 describe("snapshot integrity", () => {
-  it("rejects duplicate products, offers, unknown statuses, invalid URLs and oversized catalogs", () => {
+  it("rejects duplicate offers, unknown statuses, invalid URLs and oversized catalogs", () => {
     const offer = createMockOffers()[0];
+    expect(
+      catalogSchema.safeParse([offer, { ...offer, offerId: "other" }]).success,
+    ).toBe(true);
     for (const input of [
       [offer, offer],
-      [offer, { ...offer, offerId: "other" }],
       [{ ...offer, status: "unknown" }],
       [{ ...offer, imageUrls: ["javascript:alert(1)"] }],
       Array(10001).fill(offer),

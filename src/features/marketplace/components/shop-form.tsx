@@ -127,13 +127,14 @@ export function ShopForm({
       </fieldset>
       <Notice error={error} status={busy ? "Saving …" : null} />
       <div className="flex gap-2">
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" className="min-h-11" disabled={busy}>
           {submitLabel}
         </Button>
         {onCancel && (
           <Button
             type="button"
             variant="outline"
+            className="min-h-11"
             onClick={onCancel}
             disabled={busy}
           >

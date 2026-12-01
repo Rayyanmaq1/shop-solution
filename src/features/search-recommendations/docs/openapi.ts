@@ -30,7 +30,7 @@ export function createOpenApiDocument() {
                 ? "Recommendations"
                 : "Search",
             ],
-            security: supportsModeration ? [{}, { identitySession: [] }] : [],
+            security: supportsModeration ? [{}, { shopSession: [] }] : [],
             parameters: [
               ...endpoint.parameters.map((parameter) => ({
                 name: parameter.name,
@@ -50,7 +50,7 @@ export function createOpenApiDocument() {
                       in: "query",
                       required: false,
                       description:
-                        "Defaults to public. Moderation requires an Identity session with offers:approve.",
+                        "Defaults to public. Moderation requires a signed-in shop session with offers:approve.",
                       schema: properties.scope,
                     },
                   ]
@@ -81,9 +81,8 @@ export function createOpenApiDocument() {
                   400: "Invalid query",
                   ...(supportsModeration
                     ? {
-                        401: "Moderation requires a valid Identity session",
+                        401: "Moderation requires a signed-in shop session",
                         403: "Moderation permission denied",
-                        502: "Unexpected Identity client error",
                       }
                     : {}),
                   ...(key === "similar" || key === "also-bought"
@@ -115,16 +114,18 @@ export function createOpenApiDocument() {
       title: "Search & Recommendations",
       version: "1.1.0",
       description:
-        "Mock-backed developer API. Marketplace wire contract and purchase source are not finalized. Unknown or repeated query parameters are rejected. Integer query parameters use decimal digits only; prices are pre-discount EUR minor units.",
+        "Catalog and co-purchase reads from the shared shop database. Unknown or repeated query parameters are rejected. Integer query parameters use decimal digits only; prices are pre-discount EUR minor units. The category filter is the category slug.",
     },
     servers: [{ url: "/", description: "Current application origin" }],
     paths,
     components: {
       securitySchemes: {
-        identitySession: {
+        shopSession: {
           type: "apiKey",
           in: "cookie",
-          name: "erp_access_token",
+          name: "better-auth.session_token",
+          description:
+            "Better Auth session. Moderation search checks offers:approve with checkShopPermission.",
         },
       },
       schemas: {

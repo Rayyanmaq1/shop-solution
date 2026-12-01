@@ -64,7 +64,7 @@ export default function ProductCard({
             sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
             className="object-cover"
             // Other modules' image hosts are not known in advance (no remotePatterns), so serve them as-is
-            unoptimized={isRemote(image)}
+            unoptimized={isRemote(image) || image.startsWith("/api/")}
           />
         ) : (
           <div

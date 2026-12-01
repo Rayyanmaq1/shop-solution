@@ -1,4 +1,4 @@
-# Search & Recommendations API contract — mock implementation
+# Search & Recommendations API contract
 
 The implemented developer reference is `/docs/search-recommendations`, and the downloadable machine-readable contract is `/docs/search-recommendations/openapi.json`. Start with `pnpm dev` and open http://localhost:3000/docs/search-recommendations.
 
@@ -10,13 +10,13 @@ This supersedes earlier endpoint proposals. Older review notes are kept under [e
 
 ## Incoming data
 
-Marketplace-shaped mock records: offerId/productId/sellerId strings; name/description/category strings; attributes string dictionary; imageUrls HTTP(S) array; priceMinor nonnegative safe integer; currency EUR; availability in_stock/out_of_stock; status active/pending/rejected/blocked/removed; ISO updatedAt with timezone. Product/offer IDs must be unique; maximum 10,000 records. Only active offers become public. One offer per product; no join or best-offer selection. Price includes VAT and excludes Marketing discounts.
+Search calls `listDiscoveryOffers` on Marketplace's public server entry. Records use offerId/productId/sellerId strings; name/description strings; `category` is the category slug; attributes are a string dictionary; imageUrls are absolute HTTP(S) URLs; priceMinor is a nonnegative safe integer; currency is EUR; availability is in_stock/out_of_stock; status is active/pending/rejected/blocked/removed; updatedAt is ISO with a timezone. Offer IDs must be unique. The same product may have more than one offer. Maximum 10,000 records. Only active public offers are returned by the public APIs. Price includes VAT and excludes Marketing discounts. A row that is not EUR, or that otherwise fails this schema, is skipped.
 
-Synthetic purchase provider: `{purchaseId: string, productIds: string[]}[]`. Unique purchase IDs, deduplicated products. This is a local fixture contract, not an order contract with another team. Real owner is unassigned.
+Also-bought reads qualifying orders: status is not cancelled, and the order has a confirmed payment. Each group is `{purchaseId: order id, productIds: string[]}`. Product ids come from the order line's offer item. No customer data is read. An empty group list is valid.
 
 ## Outgoing APIs
 
-All methods GET, no authentication, no-store responses. Storefront is the expected consumer.
+All methods GET and no-store. Public operations need no session. Storefront product detail calls similar-products on this app unless `SEARCH_RECOMMENDATIONS_API_URL` is set.
 
 | Path                                | Query                                                                                   | Data response                                 |
 | ----------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------- |
@@ -34,16 +34,15 @@ Errors `{error:{code,message}}`: 400 INVALID_INPUT, 404 PRODUCT_NOT_FOUND, 503 C
 
 ## Moderation search in 1.1.0
 
-`GET /api/v1/search?scope=moderation` checks `offers:approve` with Admin & Identity on every request. It forwards the browser's `erp_access_token` cookie to the server-side permission check. Items add `status` and include matching active, pending, rejected, and blocked offers. Removed offers never appear. Omitted scope and `scope=public` use the existing public response and make no Identity call.
+`GET /api/v1/search?scope=moderation` calls `checkShopPermission(request.headers, "offers:approve")` on every request. The actor comes from the Better Auth session. Items add `status` and include matching active, pending, rejected, and blocked offers. Removed offers never appear. Omitted scope and `scope=public` use the public response and do not check a permission.
 
-| HTTP status | Moderation error                                                                      |
-| ----------- | ------------------------------------------------------------------------------------- |
-| 401         | `UNAUTHENTICATED` for missing or expired login                                        |
-| 403         | `FORBIDDEN` for denied permission                                                     |
-| 502         | `IDENTITY_INVALID_RESPONSE` for an unexpected Identity client error                   |
-| 503         | `IDENTITY_UNAVAILABLE` for Identity outages, timeouts, or malformed success responses |
+| HTTP status | Moderation error                                                               |
+| ----------- | ------------------------------------------------------------------------------ |
+| 401         | `UNAUTHENTICATED` for a missing or expired session                             |
+| 403         | `FORBIDDEN` for a signed-in account without `offers:approve`                   |
+| 503         | `IDENTITY_UNAVAILABLE` when the session or permission read cannot be completed |
 
-The permission check follows Admin's proposed `GET /auth/check` contract and requires verification against the running Identity API. The catalog still uses fixtures. Public MCP search stays on public scope.
+Public MCP search stays on the public scope. The playground access code does not grant moderation search.
 
 For the local Admin panel, start Search with `SEARCH_ENABLE_LOCAL_ADMIN_CORS=true pnpm dev --port 3006`. When enabled, Search sends credentialed CORS headers only to `SEARCH_ADMIN_UI_ORIGIN`, which defaults to `http://localhost:8000` when unset or blank. Set it to a bare HTTP(S) origin. An invalid value grants no CORS access. The flag is off by default.
 
@@ -61,4 +60,4 @@ curl 'http://localhost:3000/api/v1/recommendations/also-bought?productId=prd_1'
 
 Zod schemas: `src/features/search-recommendations/schemas/contracts.ts`. Inferred types: `types/discovery.ts`. Endpoint descriptions, examples and parameter metadata: `docs/endpoints.ts` inside the feature. OpenAPI derives validation schemas from Zod. Documentation tests compare example JSON against actual API responses and validate empty response shapes.
 
-Web docs provide full response examples, error tables, ranking, disjunctive facets, data flow, team dependencies and adapter integration gates. All functionality is mock-backed until reviewed providers replace the fixtures. Two external-group approvals and affected-owner reviews are still required before merge.
+Web docs provide full response examples, error tables, ranking, disjunctive facets, data flow, and team dependencies. Example product ids such as `prd_1` illustrate the query shape; a live catalog uses Marketplace ids. Ranking tests still use the in-memory fixture. Two external-group approvals and affected-owner reviews are still required before merge.

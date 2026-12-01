@@ -163,9 +163,9 @@ console.log(result.data);`,
             through five small, predictable APIs.
           </p>
           <div className="rounded-lg border bg-muted/40 p-4 text-sm leading-6">
-            <strong>Mock-backed release.</strong> All endpoints work with
-            synthetic fixtures. Marketplace integration and real purchase data
-            are not connected.
+            <strong>Shared catalog.</strong> Public endpoints read Marketplace
+            offers from PostgreSQL. Also-bought uses paid, non-cancelled orders.
+            An empty catalog means no public offer exists yet.
           </div>
           <Section title="Server">
             <CodeBlock code={baseUrl()} />
@@ -208,8 +208,8 @@ console.log(result.data);`,
           <Section title="What we own">
             <p className="leading-7 text-muted-foreground">
               Search, filters, facets, autocomplete, and recommendation APIs.
-              Storefront owns the shopping UI. We maintain a derived in-memory
-              catalog, not canonical product or order tables.
+              Storefront owns the shopping UI. We read the shared catalog and
+              qualifying orders. We do not own those tables.
             </p>
           </Section>
         </div>
@@ -225,15 +225,15 @@ console.log(result.data);`,
             </p>
             <CodeBlock code="pnpm dev" />
             <p className="text-sm text-muted-foreground">
-              Search itself uses no database. The wider app still has its own
-              Prisma and auth setup.
+              Search reads `DATABASE_URL`. Apply the shared migrations before
+              expecting products in the response.
             </p>
           </Section>
-          <Section title="2. Search the mock catalog">
+          <Section title="2. Search the catalog">
             <CodeBlock code={`curl '${baseUrl()}/api/v1/search?q=wireless'`} />
             <p>
-              The response contains Wireless Mouse, product ID prd_1. No token
-              is required.
+              No token is required. Items use the ids stored for those offers.
+              An empty list means nothing public matches.
             </p>
           </Section>
           <Section title="3. Request recommendations">
@@ -241,8 +241,8 @@ console.log(result.data);`,
               code={`curl '${baseUrl()}/api/v1/recommendations/also-bought?productId=prd_1'`}
             />
             <p>
-              These results come from synthetic grouped purchases, not actual
-              customer behavior.
+              Also-bought counts products that share a paid, non-cancelled
+              order. No such orders means an empty list.
             </p>
           </Section>
           <Section title="4. Integrate safely">
@@ -260,12 +260,12 @@ console.log(result.data);`,
           <Section title="Catalog request flow">
             <ol className="list-decimal space-y-3 pl-5">
               <li>
-                Marketplace-shaped mock provider loads offers with embedded
-                product details.
+                listDiscoveryOffers loads public and moderation offers from
+                PostgreSQL.
               </li>
               <li>
-                Zod validates every record, unique IDs, and the 10,000-record
-                limit.
+                Zod validates every record, unique offer IDs, and the
+                10,000-record limit. The same product may have several offers.
               </li>
               <li>An immutable snapshot retains active offers only.</li>
               <li>
@@ -351,13 +351,13 @@ Synthetic purchase groups → validation → also-bought service"
               ],
               [
                 "Admin & Identity",
-                "Identity and moderation coordination. No separate catalog join in this mock model.",
+                "Moderation search checks offers:approve on the shop session.",
                 "Admin acknowledgment of latest Marketplace clarification pending.",
               ],
               [
                 "Purchase-data owner",
                 "We need qualifying grouped product IDs for co-purchases.",
-                "Owner unconfirmed; synthetic provider only.",
+                "Read from paid, non-cancelled orders. Empty until those orders exist.",
               ],
               [
                 "Marketing",
@@ -377,6 +377,10 @@ Synthetic purchase groups → validation → also-bought service"
       return (
         <div className="space-y-8">
           <Section title="Reproducible fixtures">
+            <p>
+              Ranking tests use these fixtures. The running API reads PostgreSQL
+              through Marketplace and qualifying orders.
+            </p>
             <p>
               24 offers across Electronics, Home, Clothing, and Outdoors, with
               three sellers. Twenty are active; four cover pending, rejected,

@@ -2,10 +2,10 @@ openapi: 3.1.0
 info:
   title: Search & Recommendations
   version: 1.1.0
-  description: Mock-backed developer API. Marketplace wire contract and purchase
-    source are not finalized. Unknown or repeated query parameters are rejected.
-    Integer query parameters use decimal digits only; prices are pre-discount
-    EUR minor units.
+  description: Catalog and co-purchase reads from the shared shop database.
+    Unknown or repeated query parameters are rejected. Integer query parameters
+    use decimal digits only; prices are pre-discount EUR minor units. The
+    category filter is the category slug.
 servers:
   - url: /
     description: Current application origin
@@ -24,7 +24,7 @@ paths:
         - Search
       security:
         - {}
-        - identitySession: []
+        - shopSession: []
       parameters:
         - name: q
           in: query
@@ -113,8 +113,8 @@ paths:
           in: query
           required: false
           description:
-            Defaults to public. Moderation requires an Identity session with
-            offers:approve.
+            Defaults to public. Moderation requires a signed-in shop session
+            with offers:approve.
           schema:
             type: string
             enum:
@@ -340,7 +340,7 @@ paths:
                   - error
                 additionalProperties: false
         "401":
-          description: Moderation requires a valid Identity session
+          description: Moderation requires a signed-in shop session
           content:
             application/json:
               schema:
@@ -385,28 +385,6 @@ paths:
                 additionalProperties: false
         "500":
           description: Unexpected error
-          content:
-            application/json:
-              schema:
-                $schema: https://json-schema.org/draft/2020-12/schema
-                type: object
-                properties:
-                  error:
-                    type: object
-                    properties:
-                      code:
-                        type: string
-                      message:
-                        type: string
-                    required:
-                      - code
-                      - message
-                    additionalProperties: false
-                required:
-                  - error
-                additionalProperties: false
-        "502":
-          description: Unexpected Identity client error
           content:
             application/json:
               schema:
@@ -1275,10 +1253,13 @@ paths:
                 additionalProperties: false
 components:
   securitySchemes:
-    identitySession:
+    shopSession:
       type: apiKey
       in: cookie
-      name: erp_access_token
+      name: better-auth.session_token
+      description:
+        Better Auth session. Moderation search checks offers:approve with
+        checkShopPermission.
   schemas:
     DiscoveryItem:
       $schema: https://json-schema.org/draft/2020-12/schema

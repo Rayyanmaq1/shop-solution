@@ -1,30 +1,28 @@
 /**
- * Central list of Storefront routes — ui-spec §3.1
+ * Central list of Storefront routes.
  *
- * Every link in the app should use these constants.
- * Destinations owned by other ERP modules (account, auth) currently point at
- * local placeholder pages; replace those entries with the real module URLs
- * once the modules are connected.
+ * Every link in the shop should use these constants. Entries point at pages
+ * that exist in this app.
  */
 
 export const ROUTES = {
   home: "/",
-  catalogue: "/products", // product listing with category filter
+  catalogue: "/products",
   cart: "/cart",
   wishlist: "/wishlist",
   checkout: "/checkout",
   login: "/login",
   register: "/register",
 
-  // Owned by other modules — placeholder pages in src/app/account/[section]
-  account: "/account/profile", // CRM
-  profile: "/account/profile", // CRM
-  orders: "/account/orders", // Logistics
-  messages: "/account/support", // CRM support is implemented
-  invoices: "/account/invoices", // Accounting
-  resetPassword: "/account/reset-password", // Admin & Identity
+  account: "/account",
+  messages: "/account/support",
+  seller: "/seller",
+  invoices: "/accounting/invoices",
+  promotions: "/marketing/promotions",
+  customers: "/crm",
+  shipments: "/logistics",
+  staff: "/admin/users",
 
-  // Static information pages — placeholder pages in src/app/info/[slug]
   about: "/info/about",
   terms: "/info/terms",
   privacy: "/info/privacy",
@@ -51,8 +49,7 @@ export function isProtectedAccountRoute(
 ): pathname is string {
   return Boolean(
     pathname &&
-    pathname.startsWith("/account/") &&
-    pathname !== ROUTES.resetPassword,
+    (pathname === ROUTES.account || pathname.startsWith("/account/")),
   );
 }
 

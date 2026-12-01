@@ -259,10 +259,10 @@ export function DiscoveryWorkbench() {
     <div className="space-y-10">
       <header className="max-w-3xl space-y-3">
         <p className="text-sm text-muted-foreground">
-          Developer tool · Mock-backed public API
+          Developer tool · Public catalog API
         </p>
         <p className="leading-7 text-muted-foreground">
-          Search the mock catalog and inspect the recommendation APIs. This
+          Search the shop catalog and inspect the recommendation APIs. This
           workbench uses the public Search &amp; Recommendations API. Shared
           sign-in status is read separately through Admin &amp; Identity.
         </p>
@@ -380,7 +380,7 @@ export function DiscoveryWorkbench() {
           </h3>
           {searchState.kind === "idle" && (
             <p role="status" className="rounded-lg border p-4 text-sm">
-              Enter a phrase to search the mock catalog.
+              Enter a phrase to search the catalog.
             </p>
           )}
           {searchState.kind === "loading" && (

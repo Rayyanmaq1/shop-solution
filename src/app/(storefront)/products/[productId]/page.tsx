@@ -34,15 +34,43 @@ import ProductDeliveryInfo from "@/features/storefront/components/ProductDeliver
 import ProductInfoSections from "@/features/storefront/components/ProductInfoSections";
 import { ProductSelectionProvider } from "@/features/storefront/components/ProductSelectionContext";
 import ShareButton from "@/features/storefront/components/ShareButton";
+import { getProduct as getCatalogProduct } from "@/features/marketplace/server";
 import {
   mockProducts,
   getProductById,
 } from "@/features/storefront/data/products";
+import type { Product } from "@/features/storefront/types/product";
 import { formatCurrency } from "@/features/storefront/utils/pricing";
 import { ROUTES, categoryUrl } from "@/features/storefront/utils/routes";
 
 export function generateStaticParams() {
   return mockProducts.map((product) => ({ productId: product.productId }));
+}
+
+async function loadProduct(productId: string): Promise<Product | null> {
+  const mock = getProductById(productId);
+  if (mock) return mock;
+  try {
+    const catalog = await getCatalogProduct(productId);
+    const offer = catalog.offers[0];
+    if (!offer) return null;
+    return {
+      productId: catalog.productId,
+      name: catalog.name,
+      sellerName: offer.sellerDisplayName,
+      category: catalog.categorySlug,
+      price: offer.priceMinor / 100,
+      images: offer.images.map((image) => image.imageUrl),
+      summary: catalog.description,
+      description: catalog.description,
+      details: Object.entries(catalog.attributes).map(
+        ([name, value]) => `${name}: ${value}`,
+      ),
+      inStock: offer.availability === "in_stock",
+    };
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -52,7 +80,7 @@ export async function generateMetadata(props: {
   params: Promise<{ productId: string }>;
 }): Promise<Metadata> {
   const { productId } = await props.params;
-  const product = getProductById(productId);
+  const product = await loadProduct(productId);
 
   if (!product) return { title: "Product not found | ERP Storefront" };
   return {
@@ -68,9 +96,9 @@ export default async function ProductDetailPage(props: {
   params: Promise<{ productId: string }>;
 }) {
   const { productId } = await props.params;
-  const product = getProductById(productId);
+  const product = await loadProduct(productId);
 
-  if (!product) notFound(); // renders not-found.tsx in this folder
+  if (!product) notFound();
 
   const discountPercent =
     product.originalPrice && product.originalPrice > product.price

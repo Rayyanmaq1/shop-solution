@@ -136,6 +136,9 @@ export default function ProductGallery({
                     fill
                     sizes="80px"
                     style={{ objectFit: "cover" }}
+                    unoptimized={
+                      src.startsWith("/api/") || /^https?:\/\//i.test(src)
+                    }
                   />
                 </button>
               </li>
@@ -162,6 +165,10 @@ export default function ProductGallery({
             fill
             priority
             sizes="(min-width: 1280px) 620px, (min-width: 768px) 50vw, 100vw"
+            unoptimized={
+              images[activeIndex].startsWith("/api/") ||
+              /^https?:\/\//i.test(images[activeIndex])
+            }
             style={{ objectFit: "contain" }}
           />
           <span className="pdp-gallery__zoom-hint" aria-hidden="true">

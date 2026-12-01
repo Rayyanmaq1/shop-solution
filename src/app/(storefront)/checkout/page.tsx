@@ -1693,8 +1693,8 @@ function StepConfirmation({
           Continue shopping
         </Link>
         {!isGuest && (
-          <Link href={ROUTES.orders} className="btn btn-primary">
-            View your orders
+          <Link href={ROUTES.account} className="btn btn-primary">
+            Your account
           </Link>
         )}
       </div>

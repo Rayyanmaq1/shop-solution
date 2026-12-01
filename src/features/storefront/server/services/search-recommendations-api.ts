@@ -1,13 +1,12 @@
 /**
- * Search & Recommendations API client
- * Contract: https://shop-solution.vercel.app/docs/search-recommendations/openapi.yaml
+ * Search & Recommendations API client.
+ * Contract: /docs/search-recommendations/openapi.yaml on this app.
  *
  * Storefront only consumes recommendations; ranking is owned by
- * Search & Recommendations (MODULE.md §5).
+ * Search & Recommendations.
  *
- * The service sends no CORS headers, so in the browser this calls the
- * same-origin proxy `src/app/api/v1/recommendations/similar/route.ts`;
- * on the server it calls the service directly.
+ * The browser calls this app's origin. The server uses
+ * SEARCH_RECOMMENDATIONS_API_URL when set, otherwise this app's origin.
  */
 
 import type {
@@ -15,10 +14,21 @@ import type {
   SimilarProductsResult,
 } from "@/features/storefront/types/recommendation";
 
-export const SEARCH_RECOMMENDATIONS_API_BASE = (
-  process.env.SEARCH_RECOMMENDATIONS_API_URL ||
-  "https://shop-solution.vercel.app"
-).replace(/\/+$/, "");
+function searchOrigin() {
+  const configured = process.env.SEARCH_RECOMMENDATIONS_API_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  const app = process.env.BETTER_AUTH_URL?.trim();
+  if (app) {
+    try {
+      return new URL(app).origin;
+    } catch {
+      // BETTER_AUTH_URL is not a usable origin; use the local app.
+    }
+  }
+  return "http://localhost:3000";
+}
+
+export const SEARCH_RECOMMENDATIONS_API_BASE = searchOrigin();
 
 /** Seconds a successful response is reused before it is fetched again. */
 const REVALIDATE_SECONDS = 300;

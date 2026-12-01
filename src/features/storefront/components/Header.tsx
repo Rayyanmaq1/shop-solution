@@ -15,17 +15,20 @@
  * globals.css.
  */
 
-import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { Suspense, useEffect, useId, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/features/admin-identity";
 import {
   isProtectedAccountRoute,
   loginWithReturn,
+  productUrl,
   ROUTES,
 } from "@/features/storefront/utils/routes";
 import { useCartSummary } from "@/features/storefront/utils/cart-store";
 import { useWishlistCount } from "@/features/storefront/utils/wishlist-store";
+import { mockProducts } from "@/features/storefront/data/products";
+import { shopSearch } from "@/features/storefront/utils/shop-search";
 import type { MainNavItem } from "@/features/storefront/types/navigation";
 
 // ---------------------------------------------------------------------------
@@ -270,11 +273,17 @@ function AccountDropdown() {
 
   const close = () => setIsOpen(false);
 
-  const menuLinks = [
+  const shopLinks = [
     { href: ROUTES.account, label: "My account", icon: ICONS.account },
-    { href: ROUTES.orders, label: "Orders", icon: ICONS.orders },
     { href: ROUTES.messages, label: "Support", icon: ICONS.message },
-    { href: ROUTES.profile, label: "Profile", icon: ICONS.profile },
+    { href: ROUTES.seller, label: "Sell", icon: ICONS.dashboard },
+  ];
+  const workspaceLinks = [
+    { href: ROUTES.invoices, label: "Invoices", icon: ICONS.orders },
+    { href: ROUTES.promotions, label: "Promotions", icon: ICONS.external },
+    { href: ROUTES.customers, label: "Customers", icon: ICONS.profile },
+    { href: ROUTES.shipments, label: "Shipments", icon: ICONS.orders },
+    { href: ROUTES.staff, label: "Staff", icon: ICONS.account },
   ];
 
   return (
@@ -312,8 +321,23 @@ function AccountDropdown() {
 
         <nav aria-label="Account navigation" className="account-menu__section">
           <ul>
-            {menuLinks.map((link) => (
-              <li key={link.label}>
+            {shopLinks.map((link) => (
+              <li key={link.href}>
+                <Link
+                  href={link.href}
+                  onClick={close}
+                  className="account-menu__link"
+                >
+                  <Icon d={link.icon} className="account-menu__icon" />
+                  <span>{link.label}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="account-menu__welcome">Workspaces</p>
+          <ul>
+            {workspaceLinks.map((link) => (
+              <li key={link.href}>
                 <Link
                   href={link.href}
                   onClick={close}
@@ -416,6 +440,51 @@ function CartIcon() {
   );
 }
 
+function SearchForm({
+  inputRef,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+}) {
+  const params = useSearchParams();
+  const current = params.get("q") ?? "";
+  const [value, setValue] = useState(current);
+  const suggestions =
+    value.trim().length >= 2 ? shopSearch(mockProducts, value).slice(0, 6) : [];
+
+  return (
+    <div className="site-header__search-wrap">
+      <form action={ROUTES.catalogue} method="get" className="site-header__search">
+        <Icon d={ICONS.search} className="site-header__search-icon" />
+        <input
+          ref={inputRef}
+          name="q"
+          type="search"
+          value={value}
+          placeholder="Search products…"
+          aria-label="Search products"
+          autoComplete="off"
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <button type="submit" className="site-header__search-submit">
+          Search
+        </button>
+      </form>
+      {suggestions.length > 0 && (
+        <ul className="site-header__suggestions">
+          {suggestions.map((product) => (
+            <li key={product.productId}>
+              <Link href={productUrl(product.productId)}>
+                {product.name}
+                <span>{product.category}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Header
 // ---------------------------------------------------------------------------
@@ -432,6 +501,7 @@ export default function Header({ navItems }: { navItems: MainNavItem[] }) {
   if (prevPathname !== pathname) {
     setPrevPathname(pathname);
     setMenuOpen(false);
+    setSearchOpen(false);
   }
 
   useEffect(() => {
@@ -516,25 +586,11 @@ export default function Header({ navItems }: { navItems: MainNavItem[] }) {
         </div>
       </div>
 
-      {/* ── Search panel (opened by the search icon) ── */}
       <div id={searchId} className="site-header__panel" hidden={!searchOpen}>
         <div className="max-w-screen-xl mx-auto site-header__panel-inner">
-          {/*
-           * Search & Recommendations component goes here
-           * Props expected: onSearch(query: string) → void
-           * Data: Marketplace search endpoint + recommendations engine
-           */}
-          <div className="site-header__search">
-            <Icon d={ICONS.search} className="site-header__search-icon" />
-            <input
-              ref={searchInputRef}
-              type="search"
-              placeholder="Search products…"
-              aria-label="Search products"
-              readOnly
-              /* TODO: wire to Search & Recommendations component */
-            />
-          </div>
+          <Suspense fallback={null}>
+            <SearchForm inputRef={searchInputRef} />
+          </Suspense>
         </div>
       </div>
 

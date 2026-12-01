@@ -52,8 +52,8 @@ To make the listing public, sign in as a moderator and call `POST /api/v1/market
 
 ## Public contract
 
-- **OpenAPI:** [api/openapi.yaml](api/openapi.yaml), also served at `/api/v1/marketplace/openapi.yaml` and `/api/v1/marketplace/openapi.json`. `/docs/marketplace/openapi.yaml` and `.json` serve the same contract with the complete server address, ready for Postman. It is generated from the Zod schemas the routes validate with ([api/openapi.ts](api/openapi.ts)). After changing a schema or route, run `node --import tsx scripts/export-marketplace-contract.ts` and commit the YAML. `tests/contract.test.ts` fails when the YAML is stale or a route and the document disagree.
-- **In-app callers** (Storefront, Search & Recommendations, Analytics) import the same operations from `@/features/marketplace/server`. Server code doesn't fetch these routes over HTTP.
+- **OpenAPI:** [api/openapi.yaml](api/openapi.yaml), also served at `/api/v1/marketplace/openapi.yaml` and `/api/v1/marketplace/openapi.json`. It is generated from the Zod schemas the routes validate with ([api/openapi.ts](api/openapi.ts)). After changing a schema or route, run `node --import tsx scripts/export-marketplace-contract.ts` and commit the YAML. `tests/contract.test.ts` fails when the YAML is stale or a route and the document disagree.
+- **In-app callers** (Storefront, Search & Recommendations, Analytics) import the same operations from `@/features/marketplace/server`. Server code doesn't fetch these routes over HTTP. Search loads its catalog with `listDiscoveryOffers("public" | "moderation")`. That read is not an HTTP route. `public` is the public-offer rule. `moderation` is active, pending, rejected, and blocked offers that still have an active item.
 
 Conventions: IDs are the canonical `cuid` IDs, without prefixes. Money is integer minor units, VAT included (`1999` = EUR 19.99), EUR only for now. Timestamps are ISO 8601 UTC. Success bodies are `{ data }`; failures are `{ error: { code, message, fieldErrors? } }`. Statuses are lowercase on the wire.
 
@@ -107,6 +107,16 @@ Conventions: IDs are the canonical `cuid` IDs, without prefixes. Money is intege
 | 404       | `SELLER_NOT_FOUND`, `OFFER_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `IMAGE_NOT_FOUND`                                                                             |
 | 409       | `SELLER_EXISTS`, `SELLER_NOT_ALLOWED`, `OFFER_LOCKED`, `INVALID_STATUS_CHANGE`, `PRODUCT_SHARED`, `STOCK_BELOW_HELD`, `IMAGE_IN_USE`, `CONCURRENT_UPDATE` |
 | 413 / 415 | `IMAGE_TOO_LARGE` / `INVALID_IMAGE`                                                                                                                       |
+
+### Seller dashboard
+
+`/seller` follows [DESIGN.md](../../../DESIGN.md) and uses the shared components. The logic behind its lists and totals is in [`utils/seller-overview.ts`](utils/seller-overview.ts).
+
+- **Needs your attention** lists rejected products with the moderator's reason. While the shop is active, it also lists sold-out products. Each entry opens the product.
+- **Products** can be filtered by status and searched by name, category or variant. "Available" is stock minus what open checkouts hold. Blocked products show the moderator's reason.
+- **Sales** totals leave out cancelled orders and show how much is not paid yet. Products still load when sales cannot, and each has its own "Try again".
+- **Adding and editing** takes the whole screen. The save bar stays visible. A problem with a basic field, image, price, stock or measurement is shown beside that field, which gets keyboard focus. Problems with variants or product details are explained in the save bar.
+- **Signing in** uses the card on `/seller`, not the shared `/login` page. `/login` loads Storefront's global CSS (`src/app/(storefront)/storefront.css`). It stays active when the login form returns without a full page load, and it breaks the dashboard layout until a refresh. Switch to `/login` once Storefront limits that CSS to its own pages. Signing out uses Admin & Identity's `SignOutButton`.
 
 ## Data and integrations
 

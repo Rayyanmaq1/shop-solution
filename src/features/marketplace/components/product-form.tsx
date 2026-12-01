@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
 import {
   Card,
@@ -78,6 +78,11 @@ function useCategories() {
   return categories;
 }
 
+/** A field the form can point at. Variants and details explain themselves in the text. */
+type FieldName =
+  "name" | "category" | "images" | "price" | "stock" | MeasureKey;
+type Problem = { field?: FieldName; message: string };
+
 export type ProductSaved = { offer: Offer; message: string };
 
 /**
@@ -128,7 +133,27 @@ export function ProductForm({
   const [variants, setVariants] = useState<VariantState>(() =>
     variantStateOf(offer, imagesOf),
   );
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorText] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<FieldName | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const setError = (message: string | null, field: FieldName | null = null) => {
+    setErrorText(message);
+    setInvalidField(field);
+  };
+  /** The message under a field, without the "Error:" of the summary. */
+  const errorOf = (field: FieldName) =>
+    invalidField === field ? error?.replace(/^Error: /, "") : undefined;
+
+  // Bring the field with the problem into view.
+  useEffect(() => {
+    if (!invalidField) return;
+    const field = form.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"]',
+    );
+    field?.focus({ preventScroll: true });
+    // Centred, so the save bar never covers the field or its message.
+    field?.parentElement?.scrollIntoView({ block: "center" });
+  }, [invalidField, error]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -151,35 +176,55 @@ export function ProductForm({
       });
   }
 
-  function validate(): string | null {
+  function validate(): Problem | null {
     if (name.trim().length < 2)
-      return "Error: Please enter a product name (at least 2 characters).";
-    if (!category) return "Error: Please choose a category.";
+      return {
+        field: "name",
+        message: "Error: Please enter a product name (at least 2 characters).",
+      };
+    if (!category)
+      return { field: "category", message: "Error: Please choose a category." };
     if (images.length === 0 && (!offer || offer.images.length > 0))
-      return "Error: Please add at least one product image.";
+      return {
+        field: "images",
+        message: "Error: Please add at least one product image.",
+      };
     if (variationsOn) {
       const problem = variantProblem(variants);
-      if (problem) return problem;
+      if (problem) return { message: problem };
       for (const { label, row } of variantsOf(variants)) {
         if (!row.included) continue;
         const price = parsePriceMinor(row.price);
         if (price === null || price === 0)
-          return `Error: Please enter a price like 24.90 for ${label}.`;
+          return {
+            message: `Error: Please enter a price like 24.90 for ${label}.`,
+          };
         if (parseStock(row.stock) === null)
-          return `Error: Stock must be a whole number, 0 or more, for ${label}.`;
+          return {
+            message: `Error: Stock must be a whole number, 0 or more, for ${label}.`,
+          };
       }
     } else {
       if (parsePriceMinor(price) === null || parsePriceMinor(price) === 0)
-        return "Error: Please enter a price like 24.90.";
+        return {
+          field: "price",
+          message: "Error: Please enter a price like 24.90.",
+        };
       if (parseStock(stock) === null)
-        return "Error: Stock must be a whole number, 0 or more.";
+        return {
+          field: "stock",
+          message: "Error: Stock must be a whole number, 0 or more.",
+        };
     }
     const detailIssue = detailsProblem(details);
-    if (detailIssue) return detailIssue;
+    if (detailIssue) return { message: detailIssue };
     for (const [key, label] of MEASURE_FIELDS) {
       const text = measures[key].trim().replace(",", ".");
       if (text && !(Number(text) > 0))
-        return `Error: ${label} must be a positive number.`;
+        return {
+          field: key,
+          message: `Error: ${label} must be a positive number.`,
+        };
     }
     return null;
   }
@@ -207,7 +252,7 @@ export function ProductForm({
     event.preventDefault();
     setStatus(null);
     const invalid = validate();
-    if (invalid) return setError(invalid);
+    if (invalid) return setError(invalid.message, invalid.field ?? null);
     setError(null);
     setBusy(true);
     try {
@@ -297,11 +342,13 @@ export function ProductForm({
   }
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-4">
+    <form ref={form} onSubmit={submit} noValidate className="space-y-4">
       <fieldset disabled={busy} className="space-y-4">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Basic information</CardTitle>
+            <CardTitle className="text-lg">
+              <h2>Basic information</h2>
+            </CardTitle>
             {offer && (
               <p className="text-xs text-muted-foreground">
                 Product ID {offer.productId}
@@ -311,6 +358,7 @@ export function ProductForm({
           <CardContent className="grid gap-4">
             <TextField
               label="Product name"
+              error={errorOf("name")}
               value={name}
               onChange={setName}
               maxLength={80}
@@ -319,11 +367,13 @@ export function ProductForm({
               label="Description"
               hint="Up to 1000 characters."
               multiline
+              maxLength={1000}
               value={description}
               onChange={setDescription}
             />
             <SelectField
               label="Category"
+              error={errorOf("category")}
               hint={
                 typeof categories === "string"
                   ? categories
@@ -361,6 +411,7 @@ export function ProductForm({
           <CardContent className="pt-6">
             <ImagePicker
               label="Product images"
+              error={errorOf("images")}
               hint="1 to 10 JPG, PNG or WEBP images, up to 5 MB each. The first image is the main image."
               images={images}
               onChange={setImages}
@@ -370,10 +421,12 @@ export function ProductForm({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Pricing and inventory</CardTitle>
+            <CardTitle className="text-lg">
+              <h2>Price and stock</h2>
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <label className="flex min-h-9 items-center gap-2 text-sm">
+            <label className="flex min-h-11 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="size-4 accent-primary"
@@ -386,6 +439,7 @@ export function ProductForm({
               <div className="grid gap-4 sm:grid-cols-2">
                 <TextField
                   label="Price incl. VAT (€)"
+                  error={errorOf("price")}
                   hint="For example 24.90."
                   inputMode="decimal"
                   value={price}
@@ -393,6 +447,7 @@ export function ProductForm({
                 />
                 <TextField
                   label="Stock"
+                  error={errorOf("stock")}
                   hint="How many you can sell."
                   inputMode="numeric"
                   value={stock}
@@ -411,7 +466,9 @@ export function ProductForm({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Product details</CardTitle>
+            <CardTitle className="text-lg">
+              <h2>Product details</h2>
+            </CardTitle>
             <p className="text-xs text-muted-foreground">
               {category
                 ? "Suggested for this category. Fill in what applies; all optional."
@@ -425,6 +482,7 @@ export function ProductForm({
                 <TextField
                   key={key}
                   label={label}
+                  error={errorOf(key)}
                   hint="Optional."
                   inputMode="decimal"
                   value={measures[key]}
@@ -437,22 +495,29 @@ export function ProductForm({
           </CardContent>
         </Card>
       </fieldset>
-      <Notice error={error} status={status} />
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy}>
-          {submitLabel}
-        </Button>
-        {secondaryAction}
-        {onCancel && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onCancel}
-            disabled={busy}
-          >
-            Cancel
+      {/* Stays visible, so saving and its messages are never off screen. */}
+      <div className="sticky bottom-0 z-10 -mx-5 space-y-2 border-t border-border-emphasis bg-card px-5 py-3 sm:mx-0 sm:rounded-t-xl sm:border-x">
+        <Notice
+          error={invalidField ? "Error: Please check the marked field." : error}
+          status={status}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" className="min-h-11" disabled={busy}>
+            {submitLabel}
           </Button>
-        )}
+          {secondaryAction}
+          {onCancel && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={onCancel}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+          )}
+        </div>
       </div>
     </form>
   );

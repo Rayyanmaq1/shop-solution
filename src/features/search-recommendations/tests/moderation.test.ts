@@ -1,31 +1,45 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { checkShopPermission } from "@/features/admin-identity/server";
 import { GET } from "@/app/api/v1/search/route";
 import { moderationSearchResponseSchema } from "../schemas/contracts";
 import { toolDefinitions } from "../server/mcp/tools";
 
-function request(query: string, cookie?: string) {
-  return new Request(`http://localhost:3006/api/v1/search?${query}`, {
-    headers: cookie ? { Cookie: cookie } : {},
-  });
+vi.mock("@/features/admin-identity/server", () => ({
+  checkShopPermission: vi.fn(),
+}));
+
+vi.mock("../server/repositories/catalog-source", async () => {
+  const { createMockOffers } =
+    await import("../server/repositories/mock-sources");
+  return {
+    catalogOfferSource: { loadOffers: async () => createMockOffers() },
+  };
+});
+
+vi.mock("../server/repositories/purchase-source", async () => {
+  const { mockPurchaseSource } =
+    await import("../server/repositories/mock-sources");
+  return { orderPurchaseSource: mockPurchaseSource };
+});
+
+function request(query: string) {
+  return new Request(`http://localhost:3006/api/v1/search?${query}`);
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
+beforeEach(() => {
+  vi.mocked(checkShopPermission).mockReset();
+  vi.mocked(checkShopPermission).mockResolvedValue({ kind: "unauthenticated" });
 });
 
 describe("moderation search", () => {
-  it("checks the current permission on each request and excludes removed offers", async () => {
-    vi.stubEnv("ADMIN_IDENTITY_API_URL", "http://localhost:8000");
-    const fetcher = vi
-      .fn()
-      .mockResolvedValueOnce(Response.json({ allowed: true }))
-      .mockResolvedValueOnce(Response.json({ allowed: false }));
-    vi.stubGlobal("fetch", fetcher);
-    const cookie = "other=ignore; erp_access_token=test-session";
-    const response = await GET(
-      request("scope=moderation&pageSize=100", cookie),
-    );
+  it("checks offers:approve on each request and excludes removed offers", async () => {
+    vi.mocked(checkShopPermission)
+      .mockResolvedValueOnce({
+        kind: "allowed",
+        actor: { userId: "user_1", emailVerified: true },
+      })
+      .mockResolvedValueOnce({ kind: "forbidden" });
+    const response = await GET(request("scope=moderation&pageSize=100"));
     const { data } = moderationSearchResponseSchema.parse(
       await response.json(),
     );
@@ -36,29 +50,21 @@ describe("moderation search", () => {
     expect(
       new Set(data.items.map((item: { status: string }) => item.status)),
     ).toEqual(new Set(["active", "pending", "rejected", "blocked"]));
-    expect(fetcher).toHaveBeenCalledWith(
-      new URL("http://localhost:8000/auth/check?permission=offers%3Aapprove"),
-      expect.objectContaining({
-        headers: { Cookie: "erp_access_token=test-session" },
-        cache: "no-store",
-        redirect: "error",
-      }),
+    expect(checkShopPermission).toHaveBeenCalledWith(
+      expect.any(Headers),
+      "offers:approve",
     );
-    const revoked = await GET(request("scope=moderation", cookie));
+    const revoked = await GET(request("scope=moderation"));
     expect(revoked.status).toBe(403);
     expect(await revoked.json()).toEqual({
       error: { code: "FORBIDDEN", message: expect.any(String) },
     });
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(checkShopPermission).toHaveBeenCalledTimes(2);
   });
 
-  it("leaves public search and its MCP tool independent of Identity", async () => {
-    const fetcher = vi.fn();
-    vi.stubGlobal("fetch", fetcher);
+  it("leaves public search independent of the permission check", async () => {
     const implicit = await GET(request("pageSize=100"));
-    const explicit = await GET(
-      request("scope=public&pageSize=100", "erp_access_token=test"),
-    );
+    const explicit = await GET(request("scope=public&pageSize=100"));
     const body = await implicit.json();
     expect(explicit.status).toBe(200);
     expect(await explicit.json()).toEqual(body);
@@ -66,52 +72,29 @@ describe("moderation search", () => {
     expect(body.data.items.every((item: object) => !("status" in item))).toBe(
       true,
     );
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(checkShopPermission).not.toHaveBeenCalled();
     expect(
       toolDefinitions.search.schema.safeParse({ scope: "moderation" }).success,
     ).toBe(false);
   });
 
-  it("rejects missing login and invalid scope before contacting Identity", async () => {
-    const fetcher = vi.fn();
-    vi.stubGlobal("fetch", fetcher);
+  it("rejects missing login and an invalid scope", async () => {
     const response = await GET(request("scope=moderation"));
     expect(response.status).toBe(401);
     expect((await response.json()).error.code).toBe("UNAUTHENTICATED");
+    expect(checkShopPermission).toHaveBeenCalledTimes(1);
     expect((await GET(request("scope=unknown"))).status).toBe(400);
-    expect(fetcher).not.toHaveBeenCalled();
+    expect(checkShopPermission).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    [401, {}, 401, "UNAUTHENTICATED"],
-    [422, {}, 502, "IDENTITY_INVALID_RESPONSE"],
-    [503, {}, 503, "IDENTITY_UNAVAILABLE"],
-    [200, { allowed: "true" }, 503, "IDENTITY_UNAVAILABLE"],
-  ])(
-    "maps Identity %i to the agreed response",
-    async (upstream, body, status, code) => {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue(Response.json(body, { status: upstream })),
-      );
-      const response = await GET(
-        request("scope=moderation", "erp_access_token=test"),
-      );
-      expect(response.status).toBe(status);
-      expect((await response.json()).error.code).toBe(code);
-    },
-  );
-
-  it("fails closed when Identity cannot be reached", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-    const response = await GET(
-      request("scope=moderation", "erp_access_token=test"),
-    );
+  it("fails closed when the permission check is unavailable", async () => {
+    vi.mocked(checkShopPermission).mockResolvedValue({ kind: "unavailable" });
+    const response = await GET(request("scope=moderation"));
     expect(response.status).toBe(503);
     expect((await response.json()).error.code).toBe("IDENTITY_UNAVAILABLE");
   });
 
-  it("does not log protected search text or session cookies", async () => {
+  it("does not log protected search text", async () => {
     const log = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
       const response = await GET(request("scope=moderation&q=private-notes"));

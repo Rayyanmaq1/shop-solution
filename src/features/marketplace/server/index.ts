@@ -9,6 +9,7 @@ export {
   getProduct,
   listCatalogOffers,
   listCategories,
+  listDiscoveryOffers,
   listSellerOffers,
 } from "./services/offers";
 export { getSeller } from "./services/sellers";

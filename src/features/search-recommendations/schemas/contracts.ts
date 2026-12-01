@@ -26,7 +26,7 @@ export const catalogSchema = z
   .array(offerSchema)
   .max(10_000)
   .superRefine((offers, ctx) => {
-    for (const key of ["offerId", "productId"] as const) {
+    for (const key of ["offerId"] as const) {
       const seen = new Set<string>();
       offers.forEach((offer, index) => {
         if (seen.has(offer[key]))

@@ -1,6 +1,6 @@
 # Search & Recommendations: start here
 
-Our team owns product search, filters, autocomplete and recommendations for the shop. Other teams use us through a small read-only HTTP API, and AI agents use the same API through an MCP server. All data is mock data in memory, so no database is needed.
+Our team owns product search, filters, autocomplete and recommendations for the shop. Other teams use us through a small read-only HTTP API, and AI agents use the same API through an MCP server. The API reads the shared PostgreSQL catalog. Public search needs no login. Moderation search needs `offers:approve`.
 
 ## What's where
 
@@ -17,7 +17,7 @@ Our team owns product search, filters, autocomplete and recommendations for the 
 
 ## The five operations
 
-All are `GET`, need no login, and answer `{ "data": … }` on success or `{ "error": { "code", "message" } }` on failure.
+All are `GET` and answer `{ "data": … }` on success or `{ "error": { "code", "message" } }` on failure. Add `scope=moderation` to search only when the caller has `offers:approve`.
 
 | Operation        | Path                                  | Example                          |
 | ---------------- | ------------------------------------- | -------------------------------- |
@@ -27,15 +27,18 @@ All are `GET`, need no login, and answer `{ "data": … }` on success or `{ "err
 | Similar products | `/api/v1/recommendations/similar`     | `?productId=prd_1`               |
 | Also bought      | `/api/v1/recommendations/also-bought` | `?productId=prd_1`               |
 
-Prices are euro cents (`2500` = €25). IDs use the prefixes `prd_` (product), `off_` (offer) and `sel_` (seller).
+Prices are euro cents (`2500` = €25). Live ids are the shared catalog ids returned by search. `category` is the category slug.
 
 ## Run it locally
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm db:deploy
 pnpm dev
 curl "http://localhost:3000/api/v1/search?q=wireless"
 ```
+
+`DATABASE_URL` points at local PostgreSQL or Neon. The search response is empty until an offer is public.
 
 Open http://localhost:3000/docs/search-recommendations for the full reference, examples and a request explorer.
 

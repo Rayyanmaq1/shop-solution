@@ -1,8 +1,32 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkShopPermission } from "@/features/admin-identity/server";
 import * as route from "@/app/api/v1/search/route";
+
+vi.mock("@/features/admin-identity/server", () => ({
+  checkShopPermission: vi.fn(),
+}));
+
+vi.mock("../server/repositories/catalog-source", async () => {
+  const { createMockOffers } =
+    await import("../server/repositories/mock-sources");
+  return {
+    catalogOfferSource: { loadOffers: async () => createMockOffers() },
+  };
+});
+
+vi.mock("../server/repositories/purchase-source", async () => {
+  const { mockPurchaseSource } =
+    await import("../server/repositories/mock-sources");
+  return { orderPurchaseSource: mockPurchaseSource };
+});
 
 const admin = "http://localhost:8000";
 const url = "http://localhost:3006/api/v1/search?scope=moderation";
+
+beforeEach(() => {
+  vi.mocked(checkShopPermission).mockReset();
+  vi.mocked(checkShopPermission).mockResolvedValue({ kind: "unauthenticated" });
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -12,20 +36,20 @@ afterEach(() => {
 describe("local Admin moderation CORS", () => {
   it("returns credentialed CORS on authorized and denied browser requests", async () => {
     vi.stubEnv("SEARCH_ENABLE_LOCAL_ADMIN_CORS", "true");
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(Response.json({ allowed: true }))
-        .mockResolvedValueOnce(Response.json({ allowed: false })),
-    );
+    vi.mocked(checkShopPermission)
+      .mockResolvedValueOnce({
+        kind: "allowed",
+        actor: { userId: "user_1", emailVerified: true },
+      })
+      .mockResolvedValueOnce({ kind: "forbidden" })
+      .mockResolvedValueOnce({ kind: "unauthenticated" });
     for (const status of [200, 403, 401]) {
       const response = await route.GET(
         new Request(url, {
           headers:
             status === 401
               ? { Origin: admin }
-              : { Origin: admin, Cookie: "erp_access_token=test-session" },
+              : { Origin: admin, Cookie: "better-auth.session_token=test" },
         }),
       );
       expect(response.status).toBe(status);
