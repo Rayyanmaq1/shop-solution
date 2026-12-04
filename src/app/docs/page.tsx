@@ -107,7 +107,21 @@ const teams: {
       { label: "Marketing workspace", href: "/marketing/promotions" },
     ],
   },
-  { slug: "marketplace", name: "Marketplace" },
+  {
+    slug: "marketplace",
+    name: "Marketplace",
+    description: "Shops, products, offers and the public catalog",
+    links: [
+      { label: "API docs", href: "/docs/marketplace" },
+      { label: "Quick start", href: "/docs/marketplace/quick-start" },
+      {
+        label: "Use with your AI agent",
+        href: "/docs/marketplace/use-with-ai",
+      },
+      { label: "OpenAPI contract", href: "/docs/marketplace/openapi.yaml" },
+      { label: "Seller dashboard", href: "/seller" },
+    ],
+  },
   { slug: "reviews-ratings", name: "Reviews & Ratings" },
   { slug: "storefront", name: "Storefront" },
 ];

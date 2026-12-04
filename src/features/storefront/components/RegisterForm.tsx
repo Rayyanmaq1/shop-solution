@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   passwordMaxLength,
   passwordMinLength,
@@ -115,7 +114,6 @@ function EyeIcon({ visible }: { visible: boolean }) {
 }
 
 export default function RegisterForm({ next }: { next: string }) {
-  const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<FormValues>(INITIAL_VALUES);
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>(
@@ -198,8 +196,9 @@ export default function RegisterForm({ next }: { next: string }) {
         next,
       );
       if (outcome.kind === "redirect") {
-        router.push(outcome.to);
-        router.refresh();
+        // A full page load: the destination gets the new session, and
+        // Storefront's global CSS does not stay active on other teams' pages.
+        window.location.assign(outcome.to);
         return;
       }
       if (outcome.kind === "invalid") {

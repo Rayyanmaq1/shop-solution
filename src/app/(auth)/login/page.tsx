@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { safeReturnPath } from "@/features/admin-identity";
+import { safeReturnPath, withReturnPath } from "@/features/admin-identity";
 import { redirectIfAuthenticated } from "@/features/storefront/server";
 import LoginForm from "@/features/storefront/components/LoginForm";
-import { ROUTES } from "@/features/storefront/utils/routes";
 
 export const metadata: Metadata = {
   title: "Login | ERP Storefront",
@@ -37,7 +36,7 @@ export default async function LoginPage(props: {
             Don&apos;t have an account?{" "}
             <Link
               className="font-semibold text-[var(--color-primary)] hover:underline"
-              href={ROUTES.register}
+              href={withReturnPath("/signup", returnTo)}
             >
               Register
             </Link>

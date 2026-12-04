@@ -22,7 +22,7 @@ type View =
   | { kind: "setup"; step: 2; seller: SellerAccount }
   | { kind: "dashboard"; seller: SellerAccount; notice: string | null };
 
-/** The /seller page: sign in, set up a shop in two steps, then the dashboard. */
+/** The /seller page: a welcome for visitors, set up a shop in two steps, then the dashboard. */
 export function SellerWorkspace({ signedIn }: { signedIn: boolean }) {
   const [view, setView] = useState<View>({ kind: "loading" });
 

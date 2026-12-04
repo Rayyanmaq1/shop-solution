@@ -17,7 +17,7 @@ import {
 // The committed api/openapi.yaml is this document; tests/contract.test.ts checks it.
 // Regenerate: node --import tsx scripts/export-marketplace-contract.ts
 
-export const MARKETPLACE_API_VERSION = "3.0.0";
+export const MARKETPLACE_API_VERSION = "3.1.0";
 
 type Schema = Record<string, unknown>;
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -354,7 +354,12 @@ export function createMarketplaceOpenApi() {
         "",
         "In-app features call the same operations directly from `@/features/marketplace/server`.",
         "",
-        "3.0.0 moves the 2.2.0 API (FastAPI) into the shared Next.js app on the canonical shop schema:",
+        "Changelog:",
+        "",
+        "- 3.1.0 (2026-12-01): additions only, no breaking change. Optional `options` on variations in `createOffer` and `updateOffer`; `options` on `OfferItem`; `variationOptions` on `Offer`. The API has had these fields since 2026-11-28, but the version was still 3.0.0.",
+        "- 3.0.0 (2026-11-28): breaking. Moves the 2.2.0 API (FastAPI) into the shared Next.js app on the canonical shop schema; details below.",
+        "",
+        "Changes from 2.2.0 to 3.0.0:",
         "routes under `/api/v1/marketplace`, the `{ data }` envelope, 400 instead of 422 for validation errors,",
         "Better Auth sessions, canonical IDs without prefixes, `categorySlug` from the shared catalog,",
         "`items` (offer items) instead of `variations`, image keys instead of image IDs, and sales derived",

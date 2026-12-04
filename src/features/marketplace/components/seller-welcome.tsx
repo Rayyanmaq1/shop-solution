@@ -1,4 +1,11 @@
-import { SellerSignIn } from "./seller-sign-in";
+import { withReturnPath } from "@/features/admin-identity";
+import { Button } from "@/shared/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/shared/components/ui/card";
 
 const STEPS = [
   ["Set up your shop", "Add your shop name, contact details and address."],
@@ -12,7 +19,11 @@ const STEPS = [
   ],
 ];
 
-/** /seller for visitors: what selling involves, next to the sign-in card. */
+/**
+ * /seller for visitors: what selling involves, and links to the shared login.
+ * Plain links load the page in full, so Storefront's global CSS on /login is
+ * gone again when the visitor goes back.
+ */
 export function SellerWelcome() {
   return (
     <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_26rem] lg:gap-16">
@@ -25,7 +36,29 @@ export function SellerWelcome() {
         </p>
       </div>
       <div className="lg:row-span-2">
-        <SellerSignIn />
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">
+              <h2>Start selling</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Use your shop account. The same account works for buying and
+              selling.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Button asChild className="min-h-11">
+                <a href={withReturnPath("/login", "/seller")}>Sign in</a>
+              </Button>
+              <Button asChild variant="outline" className="min-h-11">
+                <a href={withReturnPath("/signup", "/seller")}>
+                  Create an account
+                </a>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
       <section aria-labelledby="how-heading">
         <h2 id="how-heading" className="mb-4 font-semibold">
