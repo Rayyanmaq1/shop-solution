@@ -89,6 +89,13 @@ const schemas: Record<string, unknown> = {
         statusReason: nullable(
           str({ description: "Why the registration was rejected." }),
         ),
+        commissionBasisPoints: int({
+          minimum: 0,
+          maximum: 10000,
+          description:
+            "Commission rate in basis points (`1200` = 12 %). Checkout sends it with the order line; Accounting calculates the commission (amount paid x rate / 10000, rounded half up). Marketplace only stores it.",
+          examples: [1000],
+        }),
       }),
     ],
   },
