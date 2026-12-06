@@ -59,7 +59,11 @@ endpoint does not serve as service-to-service authentication for Accounting.
   `409 ORDER_ALREADY_HAS_SHIPMENT`.
 - **Order ids** `O-…`, `M-…` and Accounting's `ORD-…` are accepted (contract 1.3.0).
 - **Storefront checkout.** `GET /shipping/methods` (contract 1.2.0) lists the
-  delivery options with carrier, delivery time and price.
+  delivery options with carrier, delivery time and price. In the shared app the
+  same list is public at `GET /api/v1/logistics/shipping-methods`. Logistics
+  owns the shared `shipping_method` table: Storefront's order transaction calls
+  `ensureShippingMethod(tx, code)` from `@/features/logistics/server` instead of
+  writing its own values. See [INTEGRATION.md](api/INTEGRATION.md).
 - **Session 7.** Flow, threat list, safeguard and `servers.json` are in
   [docs/session7](docs/session7/README.md).
 - **Storefront.** Agree on an order-detail URL and shared login. Set

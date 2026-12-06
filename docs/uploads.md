@@ -2,7 +2,7 @@
 
 New files go through [UploadThing](https://uploadthing.com). The shared route is `image` at `/api/uploadthing`. It accepts up to four images, 8 MB each, and only a signed-in Better Auth user can upload.
 
-Marketplace listing images still use the local `MARKETPLACE_IMAGE_DIR` folder. New upload work uses this route instead of adding another local folder.
+The Marketplace creation form uploads product photos through this route. See the [Marketplace guide](../src/features/marketplace/README.md#run-locally) for how product photos and existing local images are handled.
 
 ## Setup
 
@@ -43,6 +43,8 @@ export function ProductPhotos() {
 `onClientUploadComplete` receives `serverData.url` and `serverData.uploadedBy`. Save `serverData.url` on the row that owns the file. For a product photo that is `OfferImage.url` in `prisma/schema.prisma`. The action that writes the row imports `db` from `@/server/db`. Older listing images may still have only `storageKey`.
 
 `UploadDropzone` is the same component with a drop area. Both are exported from `@/shared/components/uploadthing`.
+
+The app loads the UploadThing stylesheet in Tailwind's `components` layer so responsive app utilities take precedence.
 
 ## Add a route
 

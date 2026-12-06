@@ -23,3 +23,4 @@ output/
 
 # Local Marketplace image storage (MARKETPLACE_IMAGE_DIR default)
 .data/
+.neon

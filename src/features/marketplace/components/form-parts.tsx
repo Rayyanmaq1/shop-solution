@@ -4,7 +4,11 @@ import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
-import { MAX_IMAGE_BYTES, MAX_IMAGES } from "../schemas/marketplace.schema";
+import {
+  MAX_IMAGE_BYTES,
+  MAX_IMAGES,
+  type UploadedPhoto,
+} from "../schemas/marketplace.schema";
 
 /** A problem with one field, shown under it. */
 function FieldError({ id, error }: { id: string; error?: string }) {
@@ -151,6 +155,7 @@ export type ImageItem = {
   key: string;
   imageKey?: string;
   file?: File;
+  uploadedPhoto?: UploadedPhoto;
   previewUrl: string;
 };
 
@@ -180,6 +185,7 @@ export function ImagePicker({
   onChange,
   max = MAX_IMAGES,
   disabled,
+  uploadControl,
 }: {
   label: string;
   hint: string;
@@ -187,6 +193,7 @@ export function ImagePicker({
   images: ImageItem[];
   onChange: (images: ImageItem[]) => void;
   max?: number;
+  uploadControl?: React.ReactNode;
   disabled?: boolean;
 }) {
   const id = useId();
@@ -225,7 +232,15 @@ export function ImagePicker({
   };
 
   return (
-    <fieldset className="space-y-3" disabled={disabled}>
+    <fieldset
+      className="space-y-3"
+      disabled={disabled}
+      tabIndex={uploadControl ? -1 : undefined}
+      aria-invalid={uploadControl && error ? true : undefined}
+      aria-describedby={
+        uploadControl ? `${id}-hint${error ? ` ${id}-error` : ""}` : undefined
+      }
+    >
       <legend className="text-sm font-medium">{label}</legend>
       <p id={`${id}-hint`} className="text-xs text-muted-foreground">
         {hint}
@@ -294,34 +309,35 @@ export function ImagePicker({
           ))}
         </ol>
       )}
-      {images.length < max && (
-        <div>
-          <input
-            id={id}
-            type="file"
-            multiple
-            accept={ACCEPTED_IMAGES.join(",")}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={`${error ? `${id}-error ` : ""}${id}-hint`}
-            onChange={(event) => {
-              add(event.target.files);
-              event.target.value = "";
-            }}
-            className="peer sr-only"
-          />
-          <Label
-            htmlFor={id}
-            className="flex min-h-20 cursor-pointer flex-wrap items-center justify-center gap-2 rounded-md border border-dashed border-input bg-card px-4 py-3 text-center text-link peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-50 peer-aria-invalid:border-destructive hover:bg-accent"
-          >
-            <ImagePlus aria-hidden="true" className="size-5" />
-            {images.length === 0 ? "Choose images" : "Add more images"}
-            <span className="sr-only"> for {label}</span>
-            <span className="font-normal text-muted-foreground tabular-nums">
-              {images.length} of {max}
-            </span>
-          </Label>
-        </div>
-      )}
+      {uploadControl ??
+        (images.length < max && (
+          <div>
+            <input
+              id={id}
+              type="file"
+              multiple
+              accept={ACCEPTED_IMAGES.join(",")}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={`${error ? `${id}-error ` : ""}${id}-hint`}
+              onChange={(event) => {
+                add(event.target.files);
+                event.target.value = "";
+              }}
+              className="peer sr-only"
+            />
+            <Label
+              htmlFor={id}
+              className="flex min-h-20 cursor-pointer flex-wrap items-center justify-center gap-2 rounded-md border border-dashed border-input bg-card px-4 py-3 text-center text-link peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-50 peer-aria-invalid:border-destructive hover:bg-accent"
+            >
+              <ImagePlus aria-hidden="true" className="size-5" />
+              {images.length === 0 ? "Choose images" : "Add more images"}
+              <span className="sr-only"> for {label}</span>
+              <span className="font-normal text-muted-foreground tabular-nums">
+                {images.length} of {max}
+              </span>
+            </Label>
+          </div>
+        ))}
       <FieldError id={`${id}-error`} error={error} />
       {skipped.length > 0 && (
         <ul

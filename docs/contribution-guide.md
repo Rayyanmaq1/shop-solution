@@ -30,3 +30,5 @@ Protect `main` in GitHub: require a pull request, two approving reviews, dismiss
 ## Local checks and CI
 
 Run `pnpm install --frozen-lockfile`, `pnpm docs:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm format:check`, and `pnpm build`. For Search changes, also run `pnpm contract:check` and `pnpm test:e2e`. Install Chromium first with `pnpm exec playwright install chromium`. The E2E runner starts the default dev server or uses `PLAYWRIGHT_BASE_URL` when you provide a running local app.
+
+CI starts a disposable PostgreSQL 17 service and applies the checked-in migrations before running Playwright.

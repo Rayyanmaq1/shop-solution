@@ -1789,12 +1789,40 @@ components:
             type: string
             maxLength: 200
         imageKeys:
-          minItems: 1
+          default: []
           maxItems: 10
           type: array
           items:
             type: string
             pattern: ^mkt_[A-Za-z0-9_-]{1,64}_[a-f0-9]{32}$
+        uploadedPhotos:
+          minItems: 1
+          maxItems: 4
+          type: array
+          items:
+            type: object
+            properties:
+              url:
+                type: string
+                maxLength: 2048
+                format: uri
+              mediaType:
+                type: string
+                maxLength: 100
+                pattern: ^image\/[a-z0-9.+-]+$
+              byteSize:
+                type: integer
+                exclusiveMinimum: 0
+                maximum: 8388608
+              proof:
+                type: string
+                pattern: ^[a-f0-9]{64}$
+            required:
+              - url
+              - mediaType
+              - byteSize
+              - proof
+            additionalProperties: false
         priceMinor:
           anyOf:
             - type: integer
@@ -1878,7 +1906,6 @@ components:
         - name
         - description
         - categorySlug
-        - imageKeys
       additionalProperties: false
     UpdateOfferRequest:
       type: object

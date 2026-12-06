@@ -14,6 +14,7 @@ import {
   updateOfferSchema,
   updateSellerSchema,
 } from "../schemas/marketplace.schema";
+import { createOffer } from "./actions/create-offer";
 import { MarketplaceError } from "./errors";
 import {
   actorOf,
@@ -206,7 +207,7 @@ export const marketplaceRoutes = {
       const sellerId = param(sellerIdSchema, (await params).sellerId);
       const actor = await signedInActorOf(request);
       return ok(
-        await offers.createOffer(
+        await createOffer(
           actor,
           sellerId,
           await jsonBody(request, createOfferSchema),

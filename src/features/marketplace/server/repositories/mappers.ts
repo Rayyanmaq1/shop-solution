@@ -87,9 +87,12 @@ export const attributesOf = (value: unknown): Record<string, string> =>
       )
     : {};
 
-const toImage = (row: { storageKey: string }): ListingImage => ({
+const toImage = (row: {
+  storageKey: string;
+  url: string | null;
+}): ListingImage => ({
   imageKey: row.storageKey,
-  imageUrl: imageUrl(row.storageKey),
+  imageUrl: row.url ?? imageUrl(row.storageKey),
 });
 
 const isDefaultItem = (item: ItemRow) =>

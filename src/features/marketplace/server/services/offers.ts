@@ -17,7 +17,6 @@ import {
 import {
   CURRENCY,
   type CatalogQuery,
-  type CreateOfferInput,
   type UpdateOfferInput,
 } from "../../schemas/marketplace.schema";
 import { requirePermission, type Actor } from "../access";
@@ -35,12 +34,10 @@ import {
 import { imageMetaFor } from "./images";
 import { ownSeller } from "./sellers";
 import {
-  assertDistinctImages,
   assertPending,
   assertSellerCanChange,
   decodeCursor,
   encodeCursor,
-  planNewItems,
   planOfferUpdate,
   type Measurements,
   type PlannedItem,
@@ -59,14 +56,14 @@ const publicOffer = {
   items: { some: { active: true } },
 } satisfies Prisma.OfferWhereInput;
 
-const measurementColumns = (m: Partial<Measurements>) => ({
+export const measurementColumns = (m: Partial<Measurements>) => ({
   lengthCm: m.lengthCm ?? null,
   widthCm: m.widthCm ?? null,
   heightCm: m.heightCm ?? null,
   weightGrams: m.weightGrams ?? null,
 });
 
-async function categoryId(tx: Tx, slug: string): Promise<string> {
+export async function categoryId(tx: Tx, slug: string): Promise<string> {
   const category = await tx.category.findUnique({
     where: { slug },
     select: { id: true },
@@ -79,7 +76,7 @@ async function categoryId(tx: Tx, slug: string): Promise<string> {
 }
 
 /** Translates a unique-key clash on `OfferImage.storageKey`. */
-function imageInUse(error: unknown): never {
+export function imageInUse(error: unknown): never {
   if (
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === "P2002"
@@ -96,7 +93,7 @@ function imageInUse(error: unknown): never {
  * product variant, except the default item, which reuses the product's
  * default variant (and its earlier, deactivated offer item) when present.
  */
-async function saveItem(
+export async function saveItem(
   tx: Tx,
   offer: { id: string; productId: string },
   item: PlannedItem,
@@ -176,12 +173,12 @@ async function saveItem(
  * Makes the offer's `OfferImage` rows match: offer images first, then each
  * item's own images, each list in order. Unused rows are deleted.
  */
-async function syncImages(
+export async function syncImages(
   tx: Tx,
   offerId: string,
   offerImages: readonly string[],
   itemImages: readonly { offerItemId: string; imageKeys: readonly string[] }[],
-  newMeta: Map<string, ImageMeta>,
+  newMeta: Map<string, ImageMeta & { url?: string }>,
 ) {
   const wanted = [
     ...offerImages.map((key, position) => ({
@@ -227,63 +224,12 @@ async function syncImages(
         offerId,
         offerItemId: image.offerItemId,
         storageKey: image.key,
+        url: meta.url,
         mediaType: meta.mediaType,
         byteSize: meta.byteSize,
         position: image.position,
       },
     });
-  }
-}
-
-/**
- * Lists a new product: a draft `Product` with its variants, the shop's
- * pending `Offer`, one `OfferItem` and stock balance per variant, and images.
- */
-export async function createOffer(
-  actor: Actor | null,
-  sellerId: string,
-  input: CreateOfferInput,
-): Promise<Offer> {
-  const seller = await ownSeller(actor, sellerId);
-  assertSellerCanChange(lower<SellerStatus>(seller.status));
-  const items = planNewItems(input);
-  assertDistinctImages(input.imageKeys, items);
-  const meta = await imageMetaFor(sellerId, [
-    ...input.imageKeys,
-    ...items.flatMap((item) => item.imageKeys),
-  ]);
-  const measurements = measurementColumns(input);
-  try {
-    const offer = await db.$transaction(async (tx) => {
-      const product = await tx.product.create({
-        data: {
-          categoryId: await categoryId(tx, input.categorySlug),
-          name: input.name,
-          description: input.description,
-          attributes: input.attributes,
-          status: "DRAFT",
-        },
-        select: { id: true },
-      });
-      const offer = await tx.offer.create({
-        data: { productId: product.id, sellerId, status: "PENDING" },
-        select: { id: true, productId: true },
-      });
-      const itemImages = [];
-      for (const item of items)
-        itemImages.push({
-          offerItemId: await saveItem(tx, offer, item, measurements),
-          imageKeys: item.imageKeys,
-        });
-      await syncImages(tx, offer.id, input.imageKeys, itemImages, meta);
-      return tx.offer.findUniqueOrThrow({
-        where: { id: offer.id },
-        include: offerInclude,
-      });
-    });
-    return toOffer(offer);
-  } catch (error) {
-    imageInUse(error);
   }
 }
 
