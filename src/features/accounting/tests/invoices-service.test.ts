@@ -1,266 +1,359 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  receivePaidOrder,
+import type { OrderToInvoice } from "../server/repositories/invoice-repository";
+
+const repo = {
+  loadOrderToInvoice: vi.fn(),
+  findPaidOrderIdsWithoutInvoice: vi.fn(),
+  insertInvoice: vi.fn(),
+  findInvoiceByNumber: vi.fn(),
+  findInvoiceByOrderId: vi.fn(),
+  findInvoices: vi.fn(),
+  deleteAllInvoices: vi.fn(),
+};
+vi.mock("../server/repositories/invoice-repository", () => repo);
+
+const {
+  invoiceOrder,
+  invoicePaidOrders,
+  listInvoices,
   getInvoice,
   getInvoiceForOrder,
-  listInvoices,
-} from "../server/services/invoices";
-import { examplePaidOrder } from "../utils/example-paid-order";
+  resetAccounting,
+  toInvoice,
+} = await import("../server/services/invoices");
 
-// The Accounting API's answer for the example order (contract 0.5.0, snake_case).
-const apiInvoice = {
-  invoice_id: "INV-cm4x0k2a90000abcd1234efgh",
-  order_id: "cm4x0k2a90000abcd1234efgh",
-  customer_id: "cm4x0k2a90002abcd1234cust",
-  currency: "EUR",
-  net_total_minor: 6_817,
-  vat_total_minor: 1_072,
-  gross_total_minor: 7_889,
-  discount_total_minor: 599,
-  prices_include_vat: true,
-  payment_status: "paid",
-  shipment: { status: "not_required", shipment_id: null, attempts: 0 },
-  lines: [
-    {
-      product_id: "cm4x0k2a90004abcd1234lin2",
-      description: "Paperback cookbook",
-      quantity: 1,
-      unit_price_net_minor: null,
-      discount_net_minor: null,
-      unit_price_gross_minor: 1_999,
-      discount_gross_minor: 0,
-      net_minor: 1_868,
-      vat_rate_percent: 7,
-      vat_minor: 131,
-      gross_minor: 1_999,
-      promotion_id: null,
-      seller_id: "SEL-1",
-      commission_basis_points: 1_200,
-      commission_minor: 240,
-    },
-  ],
-  payments: [
-    {
-      payment_id: "cm4x0k2a90001abcd1234wxyz",
-      amount_minor: 7_889,
+// Story step k: M1 59.90 with Marketing's stored 5.99 off, shipping free. VAT 861
+// (expected.py share 5391 19 119).
+function paidOrder(
+  overrides: Partial<OrderToInvoice["order"]> = {},
+  paidMinor = 5_391,
+): OrderToInvoice {
+  return {
+    customerId: "cus-1",
+    paidMinor,
+    pendingPayment: null,
+    existingInvoiceNumber: null,
+    order: {
+      orderId: "O-200002",
       currency: "EUR",
-      provider: "card-test",
-      provider_reference: "ch_test_1",
-      confirmed_at: "2026-11-30T10:15:00Z",
+      shippingMinor: 0,
+      shippingLabel: "Standard",
+      shippingDiscountMinor: 0,
+      discountTotalMinor: 599,
+      grandTotalMinor: 5_391,
+      lines: [
+        {
+          orderLineId: "line-1",
+          productName: "Wireless mouse M1",
+          variantLabel: "",
+          quantity: 1,
+          unitPriceMinor: 5_990,
+          taxRateBasisPoints: 1_900,
+          discountMinor: 599,
+        },
+      ],
+      ...overrides,
     },
-  ],
-  seller_payouts: [
-    {
-      seller_id: "SEL-1",
-      gross_minor: 1_999,
-      commission_minor: 240,
-      payout_minor: 1_759,
+  };
+}
+
+function invoiceRow(overrides: Record<string, unknown> = {}) {
+  return {
+    number: "INV-200002",
+    orderId: "O-200002",
+    currency: "EUR",
+    issuedAt: new Date("2026-12-02T10:00:00Z"),
+    netMinor: 4_530,
+    taxMinor: 861,
+    grossMinor: 5_391,
+    lines: [
+      {
+        lineNumber: 1,
+        orderLineId: "line-1",
+        description: "Wireless mouse M1",
+        quantity: 1,
+        taxRateBasisPoints: 1_900,
+        netMinor: 4_530,
+        taxMinor: 861,
+        grossMinor: 5_391,
+        orderLine: {
+          unitPriceMinor: 5_990,
+          discounts: [
+            { amountMinor: 599, discount: { reversedAt: null } },
+            { amountMinor: 100, discount: { reversedAt: new Date() } },
+          ],
+        },
+      },
+    ],
+    order: {
+      customerId: "cus-1",
+      taxTotalMinor: 860,
+      payments: [
+        {
+          id: "pay-1",
+          amountMinor: 5_391,
+          provider: "card",
+          providerReference: "PAY-200002-a1",
+          confirmedAt: new Date("2026-12-02T09:59:00Z"),
+          refunds: [],
+        },
+      ],
+      shipment: null,
     },
-  ],
-  credit_notes: [],
-};
-
-const fetchMock = vi.fn();
-
-function answer(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
-  fetchMock.mockReset();
-  vi.stubGlobal("fetch", fetchMock);
-  vi.stubEnv("ACCOUNTING_API_URL", "http://accounting.test/");
-  vi.stubEnv("ACCOUNTING_API_TOKEN", "service-token-for-tests");
+  for (const fn of Object.values(repo)) fn.mockReset();
 });
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
-describe("receivePaidOrder", () => {
-  it("posts the mapped order with the service token and returns the paid invoice", async () => {
-    fetchMock.mockResolvedValue(answer(201, apiInvoice));
-    const result = await receivePaidOrder(examplePaidOrder);
+describe("invoiceOrder (story steps f, k)", () => {
+  it("writes the computed invoice for a paid order and returns it", async () => {
+    repo.loadOrderToInvoice.mockResolvedValue(paidOrder());
+    repo.insertInvoice.mockResolvedValue("created");
+    repo.findInvoiceByOrderId.mockResolvedValue(invoiceRow());
 
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("http://accounting.test/invoices");
-    expect(init.method).toBe("POST");
-    expect(init.headers.Authorization).toBe("Bearer service-token-for-tests");
-    const sent = JSON.parse(init.body);
-    expect(sent.payment.payment_id).toBe("cm4x0k2a90001abcd1234wxyz");
-    expect(sent.items).toHaveLength(3);
+    const result = await invoiceOrder("O-200002");
 
-    expect(result).toEqual({
+    expect(repo.insertInvoice).toHaveBeenCalledWith("O-200002", {
+      number: "INV-200002",
+      currency: "EUR",
+      netMinor: 4_530,
+      taxMinor: 861,
+      grossMinor: 5_391,
+      lines: [
+        {
+          lineNumber: 1,
+          orderLineId: "line-1",
+          description: "Wireless mouse M1",
+          quantity: 1,
+          taxRateBasisPoints: 1_900,
+          netMinor: 4_530,
+          taxMinor: 861,
+          grossMinor: 5_391,
+        },
+      ],
+    });
+    expect(result).toMatchObject({
       ok: true,
-      data: expect.objectContaining({
-        invoiceId: "INV-cm4x0k2a90000abcd1234efgh",
-        paymentStatus: "paid",
-        grossTotalMinor: 7_889,
-        vatTotalMinor: 1_072,
-        shipmentStatus: "not_required",
-      }),
+      data: { created: true, invoice: { invoiceId: "INV-200002" } },
     });
-    if (!result.ok) return;
-    expect(result.data.lines[0]).toMatchObject({
-      description: "Paperback cookbook",
-      unitPriceMinor: 1_999,
-      commissionMinor: 240,
-    });
-    expect(result.data.payments[0]).toEqual({
-      paymentId: "cm4x0k2a90001abcd1234wxyz",
-      amountMinor: 7_889,
-      provider: "card-test",
-      providerReference: "ch_test_1",
-      confirmedAt: "2026-11-30T10:15:00Z",
-    });
-    expect(result.data.sellerPayouts).toEqual([
-      {
-        sellerId: "SEL-1",
-        grossMinor: 1_999,
-        commissionMinor: 240,
-        payoutMinor: 1_759,
-      },
-    ]);
   });
 
-  it("answers 422 with field errors and calls nobody for an invalid order", async () => {
-    const result = await receivePaidOrder({
-      ...examplePaidOrder,
-      payment: { ...examplePaidOrder.payment, amountMinor: 1 },
+  it("returns the existing invoice without writing again (safe to call twice)", async () => {
+    repo.loadOrderToInvoice.mockResolvedValue({
+      ...paidOrder(),
+      existingInvoiceNumber: "INV-200002",
     });
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
+    repo.findInvoiceByOrderId.mockResolvedValue(invoiceRow());
+    const result = await invoiceOrder("O-200002");
+    expect(repo.insertInvoice).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ ok: true, data: { created: false } });
+  });
+
+  it("treats a lost race (invoice written meanwhile) as not created", async () => {
+    repo.loadOrderToInvoice.mockResolvedValue(paidOrder());
+    repo.insertInvoice.mockResolvedValue("exists");
+    repo.findInvoiceByOrderId.mockResolvedValue(invoiceRow());
+    expect(await invoiceOrder("O-200002")).toMatchObject({
+      ok: true,
+      data: { created: false },
+    });
+  });
+
+  it("answers 404 for an unknown order", async () => {
+    repo.loadOrderToInvoice.mockResolvedValue(null);
+    expect(await invoiceOrder("O-404")).toMatchObject({
+      ok: false,
+      status: 404,
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("gives an order without a full confirmed payment no invoice (step l)", async () => {
+    repo.loadOrderToInvoice.mockResolvedValue(paidOrder({}, 0));
+    expect(await invoiceOrder("O-200003")).toMatchObject({
+      ok: false,
+      status: 409,
+      code: "NOT_PAID",
+    });
+    repo.loadOrderToInvoice.mockResolvedValue(paidOrder({}, 5_390));
+    expect(await invoiceOrder("O-200003")).toMatchObject({
+      ok: false,
+      code: "NOT_PAID",
+    });
+    expect(repo.insertInvoice).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when the stored discount is not allocated to lines", async () => {
+    const order = paidOrder();
+    order.order.lines[0].discountMinor = 0;
+    repo.loadOrderToInvoice.mockResolvedValue(order);
+    expect(await invoiceOrder("O-200002")).toMatchObject({
       ok: false,
       status: 422,
-      code: "VALIDATION_ERROR",
-      fieldErrors: { "payment.amountMinor": [expect.any(String)] },
+      code: "DISCOUNT_NOT_ALLOCATED",
     });
+    expect(repo.insertInvoice).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [409, "CONFLICT", "order already has invoice INV-1"],
-    [
-      422,
-      "VALIDATION_ERROR",
-      "totals.tax_minor 1071 differs from the invoice (1072)",
-    ],
-    [404, "NOT_FOUND", "not found"],
-  ])("passes the Accounting service's %i on", async (status, code, message) => {
-    fetchMock.mockResolvedValue(
-      answer(status, { detail: message, error: { code, message } }),
-    );
-    expect(await receivePaidOrder(examplePaidOrder)).toEqual({
-      ok: false,
-      status,
-      code,
-      message,
-    });
-  });
+  it.each(["", " ", "x".repeat(65), 42, null])(
+    "rejects the order ID %j without touching the database",
+    async (id) => {
+      expect(await invoiceOrder(id)).toMatchObject({
+        ok: false,
+        status: 422,
+        code: "VALIDATION_ERROR",
+      });
+      expect(repo.loadOrderToInvoice).not.toHaveBeenCalled();
+    },
+  );
 
-  it("answers 503 when the Accounting service cannot be reached", async () => {
-    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
-    expect(await receivePaidOrder(examplePaidOrder)).toMatchObject({
+  it("answers 503 when the database fails", async () => {
+    repo.loadOrderToInvoice.mockRejectedValue(new Error("connection refused"));
+    expect(await invoiceOrder("O-1")).toMatchObject({
       ok: false,
       status: 503,
       code: "ACCOUNTING_UNAVAILABLE",
     });
   });
+});
 
-  it("answers 503 with a configuration hint when the service token is refused", async () => {
-    fetchMock.mockResolvedValue(
-      answer(401, { error: { code: "UNAUTHENTICATED", message: "x" } }),
+describe("invoicePaidOrders (safety net)", () => {
+  it("invoices every paid order without invoice and lists the ones it cannot", async () => {
+    repo.findPaidOrderIdsWithoutInvoice.mockResolvedValue([
+      "O-1",
+      "O-2",
+      "O-3",
+    ]);
+    const broken = paidOrder({ orderId: "O-2" });
+    broken.order.lines[0].discountMinor = 0;
+    repo.loadOrderToInvoice.mockImplementation(async (id: string) =>
+      id === "O-2"
+        ? broken
+        : id === "O-3"
+          ? paidOrder({ orderId: "O-3" }, 0)
+          : paidOrder({ orderId: id }),
     );
-    const result = await receivePaidOrder(examplePaidOrder);
-    expect(result).toMatchObject({ ok: false, status: 503 });
-    if (!result.ok) expect(result.message).toContain("ACCOUNTING_API_TOKEN");
-  });
+    repo.insertInvoice.mockResolvedValue("created");
+    repo.findInvoiceByOrderId.mockResolvedValue(
+      invoiceRow({ number: "INV-1", orderId: "O-1" }),
+    );
 
-  it("answers 502 when the service sends something unreadable", async () => {
-    fetchMock.mockResolvedValue(answer(201, { invoice_id: 42 }));
-    expect(await receivePaidOrder(examplePaidOrder)).toMatchObject({
-      ok: false,
-      status: 502,
-      code: "ACCOUNTING_BAD_RESPONSE",
+    const result = await invoicePaidOrders();
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        created: ["INV-1"],
+        problems: [{ orderId: "O-2", code: "DISCOUNT_NOT_ALLOCATED" }],
+      },
     });
-  });
-
-  it("sends no Authorization header when no token is configured", async () => {
-    vi.stubEnv("ACCOUNTING_API_TOKEN", "");
-    fetchMock.mockResolvedValue(answer(201, apiInvoice));
-    await receivePaidOrder(examplePaidOrder);
-    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty(
-      "Authorization",
-    );
   });
 });
 
-describe("reading invoices", () => {
-  const summary = {
-    invoice_id: apiInvoice.invoice_id,
-    order_id: apiInvoice.order_id,
-    customer_id: apiInvoice.customer_id,
-    currency: "EUR",
-    gross_total_minor: 7_889,
-    payment_status: "paid",
-    shipment_status: "not_required",
-    shipment_id: null,
-    discount_total_minor: 599,
-  };
-
-  it("lists with the API's snake_case filters", async () => {
-    fetchMock.mockResolvedValue(answer(200, { invoices: [summary] }));
-    const result = await listInvoices({
-      orderId: apiInvoice.order_id,
+describe("reading invoices (step o)", () => {
+  it("maps the stored invoice: discount, payment, checkout VAT, no shipment yet", () => {
+    expect(toInvoice(invoiceRow() as never)).toEqual({
+      invoiceId: "INV-200002",
+      orderId: "O-200002",
+      customerId: "cus-1",
+      currency: "EUR",
+      issuedAt: "2026-12-02T10:00:00.000Z",
+      netTotalMinor: 4_530,
+      vatTotalMinor: 861,
+      grossTotalMinor: 5_391,
+      discountTotalMinor: 599,
+      checkoutVatMinor: 860,
       paymentStatus: "paid",
-    });
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      `http://accounting.test/invoices?order_id=${apiInvoice.order_id}&payment_status=paid`,
-    );
-    expect(result).toEqual({
-      ok: true,
-      data: [
+      shipmentStatus: null,
+      shipmentId: null,
+      lines: [
         {
-          invoiceId: apiInvoice.invoice_id,
-          orderId: apiInvoice.order_id,
-          customerId: apiInvoice.customer_id,
-          currency: "EUR",
-          grossTotalMinor: 7_889,
-          paymentStatus: "paid",
-          shipmentStatus: "not_required",
+          lineNumber: 1,
+          orderLineId: "line-1",
+          description: "Wireless mouse M1",
+          quantity: 1,
+          unitPriceMinor: 5_990,
+          discountMinor: 599,
+          netMinor: 4_530,
+          vatRatePercent: 19,
+          vatMinor: 861,
+          grossMinor: 5_391,
+        },
+      ],
+      payments: [
+        {
+          paymentId: "pay-1",
+          amountMinor: 5_391,
+          provider: "card",
+          providerReference: "PAY-200002-a1",
+          confirmedAt: "2026-12-02T09:59:00.000Z",
         },
       ],
     });
   });
 
-  it("rejects a filter that is not an order ID without calling the service", async () => {
-    expect(await listInvoices({ orderId: "DROP TABLE" })).toMatchObject({
+  it("shows a fully refunded invoice as refunded", () => {
+    const row = invoiceRow();
+    row.order.payments[0].refunds = [{ amountMinor: 5_391 }] as never;
+    expect(toInvoice(row as never).paymentStatus).toBe("refunded");
+  });
+
+  it("lists invoices filtered by customer and payment status", async () => {
+    repo.findInvoices.mockResolvedValue([invoiceRow()]);
+    const paid = await listInvoices({
+      customerId: "cus-1",
+      paymentStatus: "paid",
+    });
+    expect(repo.findInvoices).toHaveBeenCalledWith({
+      customerId: "cus-1",
+      paymentStatus: "paid",
+    });
+    expect(paid).toMatchObject({
+      ok: true,
+      data: [{ invoiceId: "INV-200002", grossTotalMinor: 5_391 }],
+    });
+    expect(await listInvoices({ paymentStatus: "open" })).toEqual({
+      ok: true,
+      data: [],
+    });
+  });
+
+  it("rejects unknown filters and invoice numbers without INV-", async () => {
+    expect(await listInvoices({ evil: 1 })).toMatchObject({
       ok: false,
       status: 422,
     });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await getInvoice("O-1")).toMatchObject({ ok: false, status: 422 });
+    expect(repo.findInvoiceByNumber).not.toHaveBeenCalled();
   });
 
-  it("finds the invoice of an order, or 404 when it has none (step l)", async () => {
-    fetchMock
-      .mockResolvedValueOnce(answer(200, { invoices: [summary] }))
-      .mockResolvedValueOnce(answer(200, apiInvoice));
-    const found = await getInvoiceForOrder(apiInvoice.order_id);
-    expect(found).toMatchObject({ ok: true, data: { paymentStatus: "paid" } });
-    expect(fetchMock.mock.calls[1][0]).toBe(
-      `http://accounting.test/invoices/${apiInvoice.invoice_id}`,
-    );
-
-    fetchMock.mockResolvedValueOnce(answer(200, { invoices: [] }));
-    expect(await getInvoiceForOrder("cm4x0k2a90009abcd1234none")).toMatchObject(
-      { ok: false, status: 404, code: "NOT_FOUND" },
-    );
+  it("answers 404 for an order without invoice", async () => {
+    repo.findInvoiceByOrderId.mockResolvedValue(null);
+    expect(await getInvoiceForOrder("O-200003")).toMatchObject({
+      ok: false,
+      status: 404,
+    });
   });
+});
 
-  it("refuses an invoice ID without INV- before calling the service", async () => {
-    expect(await getInvoice("ORD-1")).toMatchObject({ ok: false, status: 422 });
-    expect(fetchMock).not.toHaveBeenCalled();
+describe("resetAccounting", () => {
+  it("exists only with ENABLE_TEST_RESET=true and never in production", async () => {
+    repo.deleteAllInvoices.mockResolvedValue(3);
+    vi.stubEnv("ENABLE_TEST_RESET", "false");
+    expect(await resetAccounting()).toMatchObject({ ok: false, status: 404 });
+    vi.stubEnv("ENABLE_TEST_RESET", "true");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(await resetAccounting()).toMatchObject({ ok: false, status: 404 });
+    expect(repo.deleteAllInvoices).not.toHaveBeenCalled();
+    vi.stubEnv("NODE_ENV", "test");
+    expect(await resetAccounting()).toEqual({
+      ok: true,
+      data: { deletedInvoices: 3 },
+    });
   });
 });

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { safeReturnPath } from "@/features/admin-identity";
+import { redirectIfAuthenticated } from "@/features/storefront/server";
 import LoginForm from "@/features/storefront/components/LoginForm";
 import { ROUTES } from "@/features/storefront/utils/routes";
 
@@ -15,6 +16,7 @@ export default async function LoginPage(props: {
   // Where to return after signing in, e.g. /login?next=/cart
   const { next } = await props.searchParams;
   const returnTo = safeReturnPath(Array.isArray(next) ? next[0] : next);
+  await redirectIfAuthenticated(returnTo);
 
   return (
     <div className="flex items-center justify-center bg-slate-50 px-4 py-10 sm:px-6">

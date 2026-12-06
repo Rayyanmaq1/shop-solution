@@ -30,17 +30,17 @@ Start with `pnpm dev`, or `pnpm build` and then `next start` with `NODE_ENV=test
 
 All accounts use `IDENTITY_TEST_PASSWORD`. The reset (`POST /api/v1/identity/reset`) restores them.
 
-| Account                                   | Role                           | Accepted by (verified 2026-11-30 on `main`, demo configuration)                     |
-| ----------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------- |
-| `customer@test.local`                     | none (customer record)         | every module as a signed-in customer; no staff permission                           |
-| `staff-admin-identity@test.local`         | `admin_identity_staff`         | `/admin/users` (`roles:assign`)                                                     |
-| `staff-marketplace@test.local`            | `marketplace_staff`            | Marketplace moderation (`GET /api/v1/marketplace/sellers` 200)                      |
-| `staff-logistics@test.local`              | `logistics_staff`              | Logistics (`GET /api/v1/logistics/session` returns the user)                        |
-| `staff-marketing@test.local`              | `marketing_staff`              | Marketing promotions (`GET /api/v1/marketing/promotions` 200)                       |
-| `staff-crm@test.local`                    | `crm_staff`                    | `tickets:read`, `tickets:write`, `tickets:reply`, `customers:read`                  |
-| `staff-accounting@test.local`             | `accounting_staff`             | `invoices:read`, `invoices:write`; Accounting's allowlist once its pages are merged |
-| `staff-storefront@test.local`             | `storefront_staff`             | sign-in only: no permission names agreed yet                                        |
-| `staff-search-recommendations@test.local` | `search_recommendations_staff` | sign-in only: no permission names agreed yet                                        |
+| Account                                   | Role                           | Accepted by (verified 2026-11-30 on `main`, demo configuration)                                      |
+| ----------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `customer@test.local`                     | none (customer record)         | every module as a signed-in customer; no staff permission                                            |
+| `staff-admin-identity@test.local`         | `admin_identity_staff`         | `/admin/users` (`roles:assign`)                                                                      |
+| `staff-marketplace@test.local`            | `marketplace_staff`            | Marketplace moderation (`GET /api/v1/marketplace/sellers` 200)                                       |
+| `staff-logistics@test.local`              | `logistics_staff`              | Logistics (`GET /api/v1/logistics/session` returns the user)                                         |
+| `staff-marketing@test.local`              | `marketing_staff`              | `promotions:read`, `promotions:write`; Marketing promotions (`GET /api/v1/marketing/promotions` 200) |
+| `staff-crm@test.local`                    | `crm_staff`                    | `tickets:read`, `tickets:write`, `tickets:reply`, `customers:read`                                   |
+| `staff-accounting@test.local`             | `accounting_staff`             | `invoices:read`, `invoices:write`; Accounting's allowlist once its pages are merged                  |
+| `staff-storefront@test.local`             | `storefront_staff`             | sign-in only: no permission names agreed yet                                                         |
+| `staff-search-recommendations@test.local` | `search_recommendations_staff` | sign-in only: no permission names agreed yet                                                         |
 
 Every other module's staff check answered 403 for these accounts, and the customer was refused every staff check.
 

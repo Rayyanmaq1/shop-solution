@@ -3,11 +3,14 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { signUpWithEmail, type FieldErrors } from "@/features/admin-identity";
+import {
+  passwordMaxLength,
+  passwordMinLength,
+  signUpWithEmail,
+  type FieldErrors,
+} from "@/features/admin-identity";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PASSWORD_REGEX =
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 
 function capitalizeName(value: string): string {
   return value
@@ -57,9 +60,10 @@ function validateField(field: FieldName, values: FormValues): string | null {
     }
     case "password":
       if (!values.password) return "Please enter a password.";
-      return PASSWORD_REGEX.test(values.password)
+      return values.password.length >= passwordMinLength &&
+        values.password.length <= passwordMaxLength
         ? null
-        : "Password must meet all requirements below.";
+        : `Password must be ${passwordMinLength} to ${passwordMaxLength} characters.`;
     case "confirmPassword":
       if (!values.confirmPassword) return "Please confirm your password.";
       return values.confirmPassword === values.password
@@ -215,18 +219,9 @@ export default function RegisterForm({ next }: { next: string }) {
   const passwordError = getFieldError("password");
   const confirmPasswordError = getFieldError("confirmPassword");
 
-  const passwordRules = [
-    { label: "At least 8 characters", met: values.password.length >= 8 },
-    {
-      label: "Uppercase & lowercase",
-      met: /[a-z]/.test(values.password) && /[A-Z]/.test(values.password),
-    },
-    { label: "At least 1 number", met: /\d/.test(values.password) },
-    {
-      label: "At least 1 special character",
-      met: /[^A-Za-z0-9]/.test(values.password),
-    },
-  ];
+  const passwordLengthMet =
+    values.password.length >= passwordMinLength &&
+    values.password.length <= passwordMaxLength;
 
   return (
     <form
@@ -369,7 +364,8 @@ export default function RegisterForm({ next }: { next: string }) {
             autoComplete="new-password"
             className={`${passwordError ? errorInputClass : normalInputClass} pr-10`}
             id="password"
-            minLength={8}
+            maxLength={passwordMaxLength}
+            minLength={passwordMinLength}
             name="password"
             placeholder="Create a strong password"
             required
@@ -397,22 +393,19 @@ export default function RegisterForm({ next }: { next: string }) {
             {passwordError}
           </p>
         )}
-        <ul
+        <p
           id="password-rules"
-          className="mt-2 grid grid-cols-1 gap-1 text-xs sm:grid-cols-2"
+          className={`mt-1.5 flex items-center gap-1.5 text-xs transition-colors ${
+            passwordLengthMet
+              ? "font-medium text-emerald-600"
+              : "text-slate-500"
+          }`}
         >
-          {passwordRules.map((rule) => (
-            <li
-              key={rule.label}
-              className={`flex items-center gap-1.5 transition-colors ${
-                rule.met ? "font-medium text-emerald-600" : "text-slate-500"
-              }`}
-            >
-              <span aria-hidden="true">{rule.met ? "✓" : "•"}</span>
-              <span>{rule.label}</span>
-            </li>
-          ))}
-        </ul>
+          <span aria-hidden="true">{passwordLengthMet ? "✓" : "•"}</span>
+          <span>
+            {passwordMinLength} to {passwordMaxLength} characters
+          </span>
+        </p>
       </div>
 
       <div>
@@ -434,7 +427,8 @@ export default function RegisterForm({ next }: { next: string }) {
             autoComplete="new-password"
             className={`${confirmPasswordError ? errorInputClass : normalInputClass} pr-10`}
             id="confirmPassword"
-            minLength={8}
+            maxLength={passwordMaxLength}
+            minLength={passwordMinLength}
             name="confirmPassword"
             placeholder="Re-enter your password"
             required

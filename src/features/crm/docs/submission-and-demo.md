@@ -164,7 +164,7 @@ show the joint suite at the end.
    event delivery and its authentication remain unverified.
 4. **Identity and review:** canonical binding reads and ticket grants work in
    this branch but require Identity review. Production provisioning/staff-role
-   assignment is not provided by CRM. Schema and cross-group review remain due.
+   assignment is not provided by CRM. Schema review and two approving reviews remain due.
 5. **Shared evidence:** no complete a-o system suite, shared reset orchestration,
    full-story agent pass rate or complete live-demo recording is established.
    Earlier standalone-CRM agent runs are separate historical evidence and must

@@ -25,7 +25,6 @@ export {
 } from "./services/sellers";
 export {
   approveOffer,
-  createOffer,
   listOffers,
   rejectOffer,
   updateOffer,

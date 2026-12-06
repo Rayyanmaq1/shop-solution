@@ -21,9 +21,22 @@ const accounting = readMigration("20261130120000_accounting_permissions");
 const crmTickets = readMigration(
   "20261130120000_admin_identity_crm_ticket_permissions",
 );
+const accountingStaff = readMigration(
+  "20261130190000_admin_identity_accounting_staff_invoices",
+);
+const marketing = readMigration(
+  "20261202120000_admin_identity_marketing_promotions",
+);
 // In the order Prisma applies them (by folder name). Add each new one here.
-const permissionMigrations = [migration, accounting, crmTickets];
-const grantMigrations = [migration, staffRoles, accounting, crmTickets];
+const permissionMigrations = [migration, accounting, crmTickets, marketing];
+const grantMigrations = [
+  migration,
+  staffRoles,
+  accounting,
+  crmTickets,
+  accountingStaff,
+  marketing,
+];
 
 function section(table: string, sql = migration) {
   const start = sql.indexOf(`INSERT INTO "${table}"`);
@@ -73,6 +86,26 @@ describe("permission catalogue", () => {
       "tickets:write",
       "tickets:reply",
     ]);
+  });
+
+  it("gives accounting_staff the invoice permissions of accountant", () => {
+    expect(grantsOf("accounting_staff")).toEqual(grantsOf("accountant"));
+  });
+
+  it("gives marketing_manager and marketing_staff exactly the promotion permissions", () => {
+    const promotions = ["promotions:read", "promotions:write"];
+    expect(grantsOf("marketing_manager")).toEqual(promotions);
+    expect(grantsOf("marketing_staff")).toEqual(promotions);
+  });
+
+  it("grants promotion permissions to no other role", () => {
+    const promotionRoles = grantMigrations
+      .flatMap(grants)
+      .filter((grant) => grant.permission.startsWith("promotions:"))
+      .map((grant) => grant.roleId);
+    expect(new Set(promotionRoles)).toEqual(
+      new Set(["marketing_manager", "marketing_staff"]),
+    );
   });
 
   it("grants ticket permissions to no role but crm_staff", () => {

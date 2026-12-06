@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { safeReturnPath } from "@/features/admin-identity";
+import { redirectIfAuthenticated } from "@/features/storefront/server";
 import RegisterForm from "@/features/storefront/components/RegisterForm";
 import { ROUTES, loginWithReturn } from "@/features/storefront/utils/routes";
 
@@ -14,6 +15,7 @@ export default async function RegisterPage(props: {
 }) {
   const { next } = await props.searchParams;
   const returnTo = safeReturnPath(Array.isArray(next) ? next[0] : next);
+  await redirectIfAuthenticated(returnTo);
   const loginHref =
     returnTo !== ROUTES.home ? loginWithReturn(returnTo) : ROUTES.login;
 

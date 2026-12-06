@@ -40,6 +40,7 @@ test("a wrong current password shows an error and changes nothing", async ({
   await page.goto("/account");
   await page.getByLabel("Current password").fill("not-the-password");
   await page.getByLabel("New password").fill("a-new-password");
+  await page.getByLabel("Repeat password").fill("a-new-password");
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toHaveText(
     "The current password is not correct. Nothing was changed.",

@@ -29,7 +29,7 @@ apply on the next operation; identity outages deny access.
 Admin & Identity's `20261130120000_admin_identity_crm_ticket_permissions`
 migration grants the three ticket permissions to `crm_staff`. CRM checks live
 permissions, and Identity handles role assignment. The new read-only binding
-export requires **Admin & Identity review** alongside cross-group review.
+export requires **Admin & Identity review** alongside the two approving reviews.
 
 ## Public server operations
 

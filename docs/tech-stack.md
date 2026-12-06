@@ -2,23 +2,24 @@
 
 Exact installed versions are recorded in package.json and pnpm-lock.yaml.
 
-| Tool                 | Purpose                                                                                 | Location                       |
-| -------------------- | --------------------------------------------------------------------------------------- | ------------------------------ |
-| Next.js App Router   | Routes, server rendering, route handlers                                                | src/app                        |
-| React and TypeScript | Components and checked interfaces                                                       | src                            |
-| Tailwind CSS         | Utility styling and theme tokens                                                        | globals.css                    |
-| shadcn/ui            | Owned, editable UI component source                                                     | shared/components/ui           |
-| Zod                  | Runtime validation of untrusted inputs; TypeScript types alone do not validate requests | feature schemas                |
-| PostgreSQL           | Relational persistence                                                                  | local Compose service          |
-| Prisma               | Typed database access and versioned SQL migrations                                      | prisma and server/db.ts        |
-| Better Auth          | Email/password sessions and auth endpoints                                              | server/auth.ts, admin-identity |
-| Vitest               | Focused unit and business tests                                                         | feature tests                  |
-| ESLint / Prettier    | Static checks / formatting                                                              | root configs                   |
-| pnpm                 | Reproducible dependency installation                                                    | lockfile                       |
+| Tool                 | Purpose                                                                                 | Location                             |
+| -------------------- | --------------------------------------------------------------------------------------- | ------------------------------------ |
+| Next.js App Router   | Routes, server rendering, route handlers                                                | src/app                              |
+| React and TypeScript | Components and checked interfaces                                                       | src                                  |
+| Tailwind CSS         | Utility styling and theme tokens                                                        | globals.css                          |
+| shadcn/ui            | Owned, editable UI component source                                                     | shared/components/ui                 |
+| Zod                  | Runtime validation of untrusted inputs; TypeScript types alone do not validate requests | feature schemas                      |
+| PostgreSQL           | Relational persistence                                                                  | local Compose service                |
+| Prisma               | Typed database access and versioned SQL migrations                                      | prisma and server/db.ts              |
+| Better Auth          | Email/password sessions and auth endpoints                                              | server/auth.ts, admin-identity       |
+| Vitest               | Focused unit and business tests                                                         | feature tests                        |
+| ESLint / Prettier    | Static checks / formatting                                                              | root configs                         |
+| pnpm                 | Reproducible dependency installation                                                    | lockfile                             |
+| UploadThing          | Signed-in image uploads                                                                 | app/api/uploadthing, docs/uploads.md |
 
 ## API convention
 
-Server Components call feature server queries directly. Do not HTTP-fetch your own API from server code. Browser mutations can use thin Server Actions; external/browser JSON integrations use route handlers under /api/v1/<resource>. Both call the same feature service layer.
+Server Components call feature server actions directly. Do not HTTP-fetch your own API from server code. Browser forms use those same actions. External JSON callers use route handlers under /api/v1/<resource>, and the route file calls the action. The action imports `db` from `@/server/db`.
 
 Validate unknown request data with schema.safeParse; return 400 for invalid input, 401 for no session, 403 for denied permission, 404 for missing resources and 409 for business conflicts. Successful JSON APIs use { data: ... }; failures use { error: { code, message, fieldErrors? } }. Never return stack traces. Use request identifiers for diagnostics when logging is implemented. Document pagination and contracts in the owning README before exposing endpoints.
 

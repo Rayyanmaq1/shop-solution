@@ -4,9 +4,10 @@
  * Related Products — product detail page, below the product details.
  *
  * Shows up to 4 related products with the shared ProductCard. Data comes from
- * loadRelatedProducts() (src/services/related-products.ts), which picks the
- * Search & Recommendations API or the development preview list. When preview
- * data is shown, the section says so with a "Preview data" badge.
+ * loadRelatedProducts(), which calls Search & Recommendations
+ * (GET /api/v1/recommendations/similar) against the shop catalog. A fixed
+ * preview list is used only when NEXT_PUBLIC_RELATED_PRODUCTS_SOURCE=mock,
+ * and that list is marked with a "Preview data" badge.
  *
  * States: loading (skeleton), loaded, empty, error (with "Try again").
  * Force them in development with ?simulate=related-loading | related-empty |
@@ -17,8 +18,10 @@ import { useCallback, useEffect, useState } from "react";
 import ProductCard, {
   type ProductCardData,
 } from "@/features/storefront/components/ProductCard";
+import { mockProducts } from "@/features/storefront/data/products";
 import { minorToMajor } from "@/features/storefront/utils/pricing";
 import {
+  imagesForRecommendation,
   loadRelatedProducts,
   type RelatedProductsResult,
 } from "@/features/storefront/server/services/related-products";
@@ -36,7 +39,7 @@ function toCardData(item: RecommendationItem): ProductCardData {
     name: item.name,
     category: item.category,
     price: minorToMajor(item.priceMinor),
-    images: item.imageUrls,
+    images: imagesForRecommendation(item.name, item.imageUrls, mockProducts),
     inStock: item.availability === "in_stock",
   };
 }
@@ -116,7 +119,13 @@ function RelatedProductsSkeleton() {
   );
 }
 
-export default function RelatedProducts({ productId }: { productId: string }) {
+export default function RelatedProducts({
+  productId,
+  productName,
+}: {
+  productId: string;
+  productName: string;
+}) {
   const [state, setState] = useState<{
     productId: string;
     attempt: number;
@@ -126,13 +135,15 @@ export default function RelatedProducts({ productId }: { productId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadRelatedProducts(productId, RELATED_PRODUCTS_LIMIT).then((next) => {
-      if (!cancelled) setState({ productId, attempt, result: next });
-    });
+    loadRelatedProducts(productId, RELATED_PRODUCTS_LIMIT, productName).then(
+      (next) => {
+        if (!cancelled) setState({ productId, attempt, result: next });
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [productId, attempt]);
+  }, [productId, productName, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const result =

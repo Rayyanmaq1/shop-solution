@@ -1,6 +1,6 @@
 # CRM integration into the shared ERP
 
-Status: local implementation authorized on `feat/crm/erp-week`; affected-owner and cross-group review remain required. This ports the existing CRM exercise contribution, not missing checkout/inventory implementations.
+Status: local implementation authorized on `feat/crm/erp-week`; affected-owner review and two approving reviews remain required. This ports the existing CRM exercise contribution, not missing checkout/inventory implementations.
 
 ## Scope and boundaries
 

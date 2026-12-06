@@ -15,7 +15,14 @@
  * globals.css.
  */
 
-import { Suspense, useEffect, useId, useRef, useState, type RefObject } from "react";
+import {
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/features/admin-identity";
@@ -247,6 +254,65 @@ function AccountDropdown() {
   const { data: session } = authClient.useSession();
   const sessionUser = session?.user ?? null;
   const isLoggedIn = Boolean(sessionUser);
+  const [workspaceState, setWorkspaceState] = useState<{
+    userId: string;
+    links: Array<{
+      id: "invoices" | "promotions" | "customers" | "shipments" | "staff";
+      href: string;
+      label: string;
+    }>;
+  } | null>(null);
+
+  useEffect(() => {
+    const userId = sessionUser?.id;
+    if (!userId) return;
+
+    let cancelled = false;
+    fetch("/api/v1/storefront/workspaces", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    })
+      .then((response) =>
+        response.ok
+          ? (response.json() as Promise<{
+              data?: {
+                workspaces?: Array<{
+                  id:
+                    | "invoices"
+                    | "promotions"
+                    | "customers"
+                    | "shipments"
+                    | "staff";
+                  href: string;
+                  label: string;
+                }>;
+              };
+            }>)
+          : null,
+      )
+      .then((payload) => {
+        if (!cancelled) {
+          setWorkspaceState({
+            userId,
+            links: payload?.data?.workspaces ?? [],
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWorkspaceState({ userId, links: [] });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionUser?.id]);
+
+  const workspaceLinks =
+    sessionUser?.id && workspaceState?.userId === sessionUser.id
+      ? workspaceState.links
+      : [];
 
   // While open: Escape closes and returns focus to the trigger; a click outside closes.
   useEffect(() => {
@@ -276,15 +342,18 @@ function AccountDropdown() {
   const shopLinks = [
     { href: ROUTES.account, label: "My account", icon: ICONS.account },
     { href: ROUTES.messages, label: "Support", icon: ICONS.message },
-    { href: ROUTES.seller, label: "Sell", icon: ICONS.dashboard },
+    { href: ROUTES.seller, label: "Become a seller", icon: ICONS.dashboard },
   ];
-  const workspaceLinks = [
-    { href: ROUTES.invoices, label: "Invoices", icon: ICONS.orders },
-    { href: ROUTES.promotions, label: "Promotions", icon: ICONS.external },
-    { href: ROUTES.customers, label: "Customers", icon: ICONS.profile },
-    { href: ROUTES.shipments, label: "Shipments", icon: ICONS.orders },
-    { href: ROUTES.staff, label: "Staff", icon: ICONS.account },
-  ];
+  const workspaceIcons: Record<
+    "invoices" | "promotions" | "customers" | "shipments" | "staff",
+    string | string[]
+  > = {
+    invoices: ICONS.orders,
+    promotions: ICONS.external,
+    customers: ICONS.profile,
+    shipments: ICONS.orders,
+    staff: ICONS.account,
+  };
 
   return (
     <div
@@ -321,22 +390,29 @@ function AccountDropdown() {
 
         <nav aria-label="Account navigation" className="account-menu__section">
           <ul>
-            {shopLinks.map((link) => (
-              <li key={link.href}>
+            {workspaceLinks.map((link, index) => (
+              <li
+                key={link.href}
+                className={
+                  index === workspaceLinks.length - 1
+                    ? "account-menu__staff-item account-menu__staff-divider"
+                    : "account-menu__staff-item"
+                }
+              >
                 <Link
                   href={link.href}
                   onClick={close}
-                  className="account-menu__link"
+                  className="account-menu__link account-menu__link--staff"
                 >
-                  <Icon d={link.icon} className="account-menu__icon" />
+                  <Icon
+                    d={workspaceIcons[link.id]}
+                    className="account-menu__icon"
+                  />
                   <span>{link.label}</span>
                 </Link>
               </li>
             ))}
-          </ul>
-          <p className="account-menu__welcome">Workspaces</p>
-          <ul>
-            {workspaceLinks.map((link) => (
+            {shopLinks.map((link) => (
               <li key={link.href}>
                 <Link
                   href={link.href}
@@ -453,7 +529,11 @@ function SearchForm({
 
   return (
     <div className="site-header__search-wrap">
-      <form action={ROUTES.catalogue} method="get" className="site-header__search">
+      <form
+        action={ROUTES.catalogue}
+        method="get"
+        className="site-header__search"
+      >
         <Icon d={ICONS.search} className="site-header__search-icon" />
         <input
           ref={inputRef}

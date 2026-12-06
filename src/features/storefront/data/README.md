@@ -1,38 +1,33 @@
-# Mock data and mock behaviour
+# Storefront data, mocks, and integration status
 
-The backend is not connected yet. Everything the Storefront shows comes from
-the files below. No API endpoints were invented: each mock stands for a
-contract that is already listed in `docs/ui-spec.md` §4.
+Products and categories are **not linked to Marketplace yet** — product listings, product detail pages, and homepage banners still use the local mock files below. Meanwhile, **Better Auth** (`/login`, `/signup`), **Search & Recommendations** (`GET /api/v1/recommendations/similar`), **Marketing** discount validation, **signed-in Cart DB persistence** (`/api/v1/storefront/cart`), and **signed-in Order persistence** (`/api/v1/storefront/orders`) are wired.
 
 ## Where things live
 
-| What                                                        | File                                              | Stands for                                                                           |
-| ----------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Products and categories                                     | `src/data/products/mockProducts.ts`               | Marketplace `GET /products`, `GET /products/{productId}`                             |
-| Homepage banners                                            | `src/data/banners/mockBanners.ts`                 | Marketing `banners[]`                                                                |
-| Discount code rules                                         | `src/data/discounts/mockDiscountCodes.ts`         | Rules owned by Marketing                                                             |
-| Saved addresses, shipping methods                           | `src/data/checkout/mockCheckoutData.ts`           | CRM profile, Logistics `shippingInfo`                                                |
-| Homepage categories, incl. simulated call                   | `src/data/categories/catalogueCategories.ts`      | Marketplace categories (derived from the mock catalogue)                             |
-| Circular category selector preview names (development only) | `src/data/categories/shortcutPreview.ts`          | Nothing yet: fills the ten-item row until Marketplace provides real categories       |
-| Related products (preview only, incl. simulated call)       | `src/data/recommendations/mockRecommendations.ts` | Search & Recommendations `GET /api/v1/recommendations/similar`                       |
-| Simulated module calls                                      | `src/lib/mock-api.ts`                             | Marketing discount validation, Logistics shipping options, Accounting order creation |
-| Cart state                                                  | `src/lib/cart-store.ts`                           | Cart (browser `localStorage`, key `storefront.cart`)                                 |
-| Login state                                                 | `src/lib/mock-session.ts`                         | Admin & Identity `isAuthenticated` (browser `sessionStorage`)                        |
-| VAT rate and price formatting                               | `src/lib/pricing.ts`                              | Accounting `vatRate`                                                                 |
+| What                                                        | File                                                                  | Stands for                                                                            |
+| ----------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Products and categories                                     | `src/features/storefront/data/products/mockProducts.ts`               | Marketplace `GET /products`, `GET /products/{productId}` (still mocked)               |
+| Homepage banners                                            | `src/features/storefront/data/banners/mockBanners.ts`                 | Marketing `banners[]`                                                                 |
+| Discount code rules                                         | `src/features/storefront/data/discounts/mockDiscountCodes.ts`         | Rules owned by Marketing (fallback when Marketing API is unavailable)                 |
+| Saved addresses, shipping methods                           | `src/features/storefront/data/checkout/mockCheckoutData.ts`           | CRM profile, Logistics `shippingInfo`                                                 |
+| Homepage categories, incl. simulated call                   | `src/features/storefront/data/categories/catalogueCategories.ts`      | Marketplace categories (derived from the mock catalogue)                              |
+| Circular category selector preview names (development only) | `src/features/storefront/data/categories/shortcutPreview.ts`          | Fills the ten-item row until Marketplace provides real categories                     |
+| Related products (fallback when Search API is mocked/empty) | `src/features/storefront/data/recommendations/mockRecommendations.ts` | Search & Recommendations `GET /api/v1/recommendations/similar`                        |
+| Checkout & order API helpers                                | `src/features/storefront/utils/mock-api.ts`                           | Calls `/api/v1/storefront/orders` when signed in; simulates guest/sample checkout     |
+| Cart state & DB sync                                        | `src/features/storefront/utils/cart-store.ts`                         | Browser `localStorage` (`storefront.cart`) + `/api/v1/storefront/cart` when signed in |
+| Live auth session                                           | `src/features/admin-identity/auth-client.ts`                          | Better Auth session (`authClient.useSession()`)                                       |
+| VAT rate and price formatting                               | `src/features/storefront/utils/pricing.ts`                            | Accounting `vatRate` (19% VAT included)                                               |
 
 Product images are local files in `public/assets/images/products/` (photos from Unsplash).
 
 ## Behaviour
 
-- **Cart**: stores only product id, variation and quantity. Names and prices
-  are read from the product catalogue each time. The cart survives page
-  navigation and reloads and is emptied after a successful order.
+- **Cart**: stores product id, optional `offerItemId`, variation, and quantity. Names and prices are read from the product catalogue each time, and signed-in carts with `offerItemId` sync to PostgreSQL (`Cart` / `CartItem`).
 - **Prices** include 19% VAT. The VAT line shows the portion contained in the total.
-- **Login**: any email and password sign you in. Signed-in customers get the
-  saved addresses of the mock customer `C-1` pre-filled in checkout.
+- **Login**: handled by Better Auth (`/login`, `/signup`). Checkout still pre-fills `mockLoggedInCustomer` saved addresses/cards until `CustomerAddress` is wired.
 - **Out of stock**: product `P-6` (Instant Camera) cannot be added to the cart.
-- **Simulated delays**: discount validation 0.4 s, shipping options 0.5 s, placing an order 0.9 s.
-- **Order numbers** are random (`O-1000` to `O-9999`). Orders are not stored anywhere.
+- **Simulated delays**: shipping options 0.5 s; guest/sample fallback checkout 0.9 s.
+- **Orders**: signed-in checkout for active catalog `OfferItem`s persists `Order`, `OrderAddress`, `OrderLine`, and `Payment` rows in PostgreSQL (`O-xxxxxx`); guest checkout and sample-only items fall back to client-side `O-xxxxxx` preview numbers.
 
 ## Discount codes
 
@@ -104,21 +99,20 @@ navigation; components receive the `CategorySummary` model from
   a non-clickable placeholder. When Marketing is connected, that service
   returns the destination and the header shows Sale% as a link.
 
-## Related products: preview data vs. real API
+## Related products
 
 The Related Products section on the product page reads from
-`loadRelatedProducts()` in `src/services/related-products.ts`:
+`loadRelatedProducts()` in `src/features/storefront/server/services/related-products.ts`.
 
-- **Development** (`npm run dev`): shows a fixed preview list from the mock
-  catalogue, marked with a **Preview data** badge. These are not
-  recommendations — every product page shows the same list minus itself.
-- **Production builds**: always call the Search & Recommendations API
-  (through the proxy `src/app/api/v1/recommendations/similar`). Mock data is never used.
-- To try the real API in development, set
-  `NEXT_PUBLIC_RELATED_PRODUCTS_SOURCE=api` in `.env.local` and restart.
-  Until Marketplace product IDs are shared with Search & Recommendations, the
-  service answers 404 for Storefront IDs and the section shows the empty state.
-  No ID mapping is done anywhere.
+It calls Search & Recommendations
+(`GET /api/v1/recommendations/similar`) with the catalog product id. That
+service ranks other active offers in the same category from the shared shop
+database. A sample page id is matched to the one catalog product with the
+same name. An unknown product or an empty category shows the empty state.
+
+Set `NEXT_PUBLIC_RELATED_PRODUCTS_SOURCE=mock` and restart to force the fixed
+preview list while designing the section. That list is marked with a
+**Preview data** badge. Production builds always call the API.
 
 Logging in from the checkout gate returns to `/checkout` without the
 parameter. To test a checkout scenario as a signed-in customer, log in first

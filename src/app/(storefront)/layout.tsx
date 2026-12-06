@@ -3,6 +3,7 @@ import "./storefront.css";
 import Header from "@/features/storefront/components/Header";
 import Footer from "@/features/storefront/components/Footer";
 import AttributionTracker from "@/features/storefront/components/AttributionTracker";
+import CartSync from "@/features/storefront/components/CartSync";
 import AnnouncementBar from "@/features/storefront/components/AnnouncementBar";
 import {
   loadAnnouncementPromo,
@@ -39,6 +40,7 @@ export default async function StorefrontLayout({
   return (
     <div className="flex min-h-screen flex-col">
       <AttributionTracker />
+      <CartSync />
       <Header navItems={mainNavItems} />
       <AnnouncementBar
         links={announcementLinks}

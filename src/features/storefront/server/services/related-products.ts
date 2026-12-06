@@ -5,14 +5,12 @@
  *   - 'api'  → Search & Recommendations (src/services/search-recommendations-api.ts)
  *   - 'mock' → fixed preview list for UI development (src/data/recommendations)
  *
- * Set NEXT_PUBLIC_RELATED_PRODUCTS_SOURCE=api|mock. Development defaults to
- * 'mock' because the recommendation service does not know Storefront product
- * IDs yet. Production builds always use 'api', so mock data can never be
- * shown to customers as real recommendations.
- *
- * Marketplace integration: once products and recommendations share
- * Marketplace product IDs, pass that ID as `productId` and switch to 'api'.
- * No ID mapping is done here or anywhere else.
+ * Catalog product pages use Search & Recommendations, which reads the shared
+ * shop database. Set NEXT_PUBLIC_RELATED_PRODUCTS_SOURCE=mock to force the
+ * fixed preview list while designing the section. Production builds always
+ * use 'api', so mock data can never be shown to customers as real
+ * recommendations. A sample page id such as P-2 is resolved to the one
+ * catalog product with the same name before that call.
  */
 
 import { getSimilarProducts } from "@/features/storefront/server/services/search-recommendations-api";
@@ -26,20 +24,38 @@ export type RelatedProductsResult = SimilarProductsResult & {
 
 export function relatedProductsSource(): RelatedProductsSource {
   if (process.env.NODE_ENV === "production") return "api";
-  return process.env.NEXT_PUBLIC_RELATED_PRODUCTS_SOURCE === "api"
-    ? "api"
-    : "mock";
+  return process.env.NEXT_PUBLIC_RELATED_PRODUCTS_SOURCE === "mock"
+    ? "mock"
+    : "api";
+}
+
+export function imagesForRecommendation(
+  name: string,
+  imageUrls: readonly string[],
+  samples: readonly { name: string; images: readonly string[] }[],
+): string[] {
+  if (imageUrls.length > 0) return [...imageUrls];
+  const key = name.trim().toLocaleLowerCase();
+  const sample = samples.find(
+    (item) => item.name.trim().toLocaleLowerCase() === key,
+  );
+  const image = sample?.images.find((value) => value.length > 0);
+  return image ? [image] : [];
 }
 
 /** Never throws; failures come back as `status: 'error'`. */
 export async function loadRelatedProducts(
   productId: string,
   limit: number,
+  productName = "",
 ): Promise<RelatedProductsResult> {
   const source = relatedProductsSource();
 
   if (process.env.NODE_ENV === "production" || source === "api") {
-    return { source: "api", ...(await getSimilarProducts(productId, limit)) };
+    return {
+      source: "api",
+      ...(await getSimilarProducts(productId, limit, productName)),
+    };
   }
 
   try {

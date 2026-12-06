@@ -370,6 +370,8 @@ model OfferImage {
   offerItemId String?
   offerItem   OfferItem? @relation(fields: [offerItemId, offerId], references: [id, offerId], onDelete: Restrict)
   storageKey  String     @unique
+  /// Public UploadThing URL. Empty for older images that only have a storage key.
+  url         String?
   mediaType   String
   byteSize    Int
   position    Int

@@ -25,14 +25,22 @@ export default function WishlistPage() {
   const products = useWishlistProducts();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const handleMoveToCart = (productId: string, productName: string) => {
-    addToCart(productId, null, 1);
+  const handleMoveToCart = (
+    productId: string,
+    productName: string,
+    offerItemId?: string,
+  ) => {
+    addToCart(productId, null, 1, offerItemId);
     removeFromWishlist(productId);
     setStatusMessage(`Moved "${productName}" to your cart.`);
   };
 
-  const handleAddToCart = (productId: string, productName: string) => {
-    addToCart(productId, null, 1);
+  const handleAddToCart = (
+    productId: string,
+    productName: string,
+    offerItemId?: string,
+  ) => {
+    addToCart(productId, null, 1, offerItemId);
     setStatusMessage(`Added "${productName}" to your cart.`);
   };
 
@@ -273,7 +281,11 @@ export default function WishlistPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      handleAddToCart(product.productId, product.name)
+                      handleAddToCart(
+                        product.productId,
+                        product.name,
+                        product.offerItemId,
+                      )
                     }
                     disabled={!product.inStock}
                     className="btn btn-primary w-full text-sm"
@@ -283,7 +295,11 @@ export default function WishlistPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      handleMoveToCart(product.productId, product.name)
+                      handleMoveToCart(
+                        product.productId,
+                        product.name,
+                        product.offerItemId,
+                      )
                     }
                     disabled={!product.inStock}
                     className="text-xs text-center underline hover:no-underline py-1"

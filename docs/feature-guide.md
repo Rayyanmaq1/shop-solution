@@ -23,10 +23,7 @@ src/
 │       ├── types/               # shipment.ts
 │       ├── utils/               # format-tracking-number.ts
 │       ├── server/
-│       │   ├── actions/         # create-shipment.ts
-│       │   ├── services/        # shipment-service.ts
-│       │   ├── queries/         # get-shipment.ts
-│       │   ├── repositories/    # shipment-repository.ts
+│       │   ├── actions/         # get-shipment.ts, create-shipment.ts
 │       │   └── index.ts         # Public server API; server-only
 │       ├── tests/               # shipment-service.test.ts
 │       ├── index.ts             # Public client-safe exports
@@ -43,7 +40,9 @@ src/
     └── db.ts                    # Prisma client
 ```
 
-All ten features use the same folder convention. Empty .gitkeep files preserve the initial structure. Add meaningful files as needed; do not create dummy layers just to fill folders. Core commerce models require agreed owners before implementation.
+All ten features use the same folder convention. Add a folder when its first file needs a home. Do not create an empty layer to fill the tree.
+
+A read or write is a server action in `server/actions/<verb>-<noun>.ts`. `get-shipment.ts` exports `getShipment`. The file imports `db` from `@/server/db`, checks the session or permission, and validates input with Zod. Do not add a repository, service, query, or handler file for new code. Older features may still have those folders; leave them until that team changes the code.
 
 ## Naming and imports
 
@@ -60,7 +59,7 @@ import { getShipment } from "@/features/logistics/server";
 // Allowed: inside Logistics, use local implementation files.
 import { shipmentSchema } from "../../schemas/shipment.schema";
 // Disallowed from another feature:
-// import { shipmentRepository } from "@/features/logistics/server/repositories/shipment-repository";
+// import { getShipment } from "@/features/logistics/server/actions/get-shipment";
 ```
 
 Use kebab-case files, PascalCase components/types and camelCase functions. Reserve index.ts for public exports. Public client entry points must not re-export Prisma, secrets or server APIs. Import shared UI as `@/shared/components/ui/button`; feature-specific UI belongs in the feature.
@@ -82,24 +81,22 @@ TypeScript helps developers at compile time; Zod checks actual runtime data. Val
 ## Request flow
 
 ```text
-Browser → route handler or Server Action
+Browser → page or route handler
+        → server action in server/actions/<verb>-<noun>.ts
         → session and permission checks
         → Zod validation
-        → feature service
-        → repository → Prisma → PostgreSQL
+        → db (Prisma) → PostgreSQL
 ```
 
-For example, a future `POST /api/v1/shipments` handler validates the session using Better Auth, parses JSON (malformed JSON is 400), validates the schema and calls the Logistics public service. The service verifies that this user may fulfill this order and that the order is ready to ship before persisting. The route returns 201 with `{ data: shipment }`. Unauthenticated access is 401; denied access is 403. Never trust a browser-supplied user ID or role.
+For example, `create-shipment.ts` reads the Better Auth session, parses input with Zod, checks that this user may fulfill this order, and writes with `db`. A route file under `src/app/api/v1` only calls that action. The route returns 201 with `{ data: shipment }`. Unauthenticated access is 401; denied access is 403. Never trust a browser-supplied user ID or role.
 
-Session checks alone are insufficient: check order ownership or staff permissions in the service used by every entry point. A UI hiding a button does not authorize the operation.
-
-A server-rendered page calls `getShipment` directly; it does not fetch the application's own HTTP endpoint. Read queries must enforce access rules too. Use transactions where one business operation needs multiple atomic writes. Coordinate cross-feature workflows through documented services, not direct writes to another team's tables.
+A hidden button does not authorize the operation. The action checks ownership or the staff permission. A server-rendered page calls `getShipment` directly. It does not fetch this app's own HTTP endpoint. Use a transaction when one action writes several rows. Call another feature's server function instead of writing its tables.
 
 ## Testing and PR example
 
 A shipment service test should show that a customer cannot create staff-only shipments and that an unready order is rejected without persistence. Add a success case and cover retry/idempotency behavior when carrier integration is introduced. Test the rules rather than reproducing method internals.
 
-Use a branch such as `feat/logistics/create-shipment`. In the PR, describe the endpoint and public contract, schema/migration changes, affected teams, and actual test results. Follow review-policy.md for two independent external-group approvals.
+Use a branch such as `feat/logistics/create-shipment`. In the PR, describe the action and public contract, schema/migration changes, affected teams, and actual test results. Two people approve it. They may be on the same team or on different teams. See the [contribution guide](contribution-guide.md).
 
 ## Feature README checklist
 

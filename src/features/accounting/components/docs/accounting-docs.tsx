@@ -6,134 +6,91 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/components/ui/card";
-import { examplePaidOrder } from "../../utils/example-paid-order";
 
 const repo = "https://github.com/rohit4242/shop-solution/blob/main";
 
 const sections = [
-  { id: "handover", title: "Paid-order hand-over" },
-  { id: "fields", title: "What POST /invoices expects" },
-  { id: "result", title: "What you get back" },
+  { id: "handover", title: "From paid order to invoice" },
+  { id: "reads", title: "What Accounting reads" },
   { id: "rules", title: "VAT and totals" },
   { id: "read", title: "Reading invoices" },
   { id: "errors", title: "Errors" },
+  { id: "reset", title: "Reset for tests" },
   { id: "run", title: "Run it locally" },
-  { id: "contracts", title: "Contracts and agents" },
+  { id: "contracts", title: "Contracts" },
 ];
 
-const inProcessExample = `import { receivePaidOrder } from "@/features/accounting/server";
+const storefrontExample = `import { invoiceOrder } from "@/features/accounting/server";
 
-// In Storefront's server code, right after the Payment row is CONFIRMED.
-// Storefront only hands the paid order over; Accounting creates the invoice.
-const result = await receivePaidOrder(paidOrder);
+// In Storefront's server code, after the order and its CONFIRMED payment are saved:
+const result = await invoiceOrder(order.id);
 if (result.ok) {
-  // result.data.invoiceId, e.g. "INV-cm4x0k2a90000abcd1234efgh"
-} else if (result.status === 409) {
-  // already invoiced (e.g. a retry): read it with getInvoiceForOrder(orderId)
-} else if (result.status === 503) {
-  // Accounting is down: keep the order paid and retry later
-} else {
-  // 422: result.fieldErrors says which field is wrong
-}`;
+  // result.data.invoice.invoiceId, e.g. "INV-123456"
+}
+// Not ok? The order stays paid. Accounting's workspace invoices it later,
+// or lists why it cannot (see "Errors").`;
 
-const fields: [string, string, string][] = [
-  ["orderId", "Order.id", "The shared order ID (cuid). Our ORD-… also works."],
-  ["customerId", "Order.customerId", "Customer.id of the buyer."],
-  ["currency", "Order.currency", "EUR."],
+const reads: [string, string, string][] = [
   [
-    "lines[].orderLineId",
-    "OrderLine.id",
-    "Links the invoice line to the order line.",
+    "Order",
+    "id, customerId, currency, shippingMinor, discountTotalMinor, grandTotalMinor, taxTotalMinor",
+    "Written by Storefront (checkout).",
   ],
   [
-    "lines[].productName, variantLabel",
-    "OrderLine.productName, variantLabel",
-    "Printed on the invoice line.",
-  ],
-  ["lines[].quantity", "OrderLine.quantity", "At least 1."],
-  [
-    "lines[].unitPriceMinor",
-    "OrderLine.unitPriceMinor",
-    "One unit, VAT included, in cents.",
+    "OrderLine",
+    "id, productName, variantLabel, quantity, unitPriceMinor, taxRateBasisPoints",
+    "One invoice line per order line.",
   ],
   [
-    "lines[].taxRateBasisPoints",
-    "OrderLine.taxRateBasisPoints",
-    "1900 (19 %) or 700 (7 %).",
+    "OrderDiscountAllocation",
+    "amountMinor per line (not reversed)",
+    "Marketing's discount, taken as stored.",
   ],
   [
-    "lines[].taxMinor",
-    "OrderLine.taxMinor",
-    "Optional. Must equal Accounting's VAT for the line.",
+    "OrderDiscount",
+    "shippingMinor (not reversed)",
+    "A free-shipping discount.",
   ],
+  ["ShippingMethod", "name", "Shipping becomes its own line."],
   [
-    "lines[].discountMinor",
-    "OrderDiscountAllocation.amountMinor",
-    "Sum for the line, as stored. Default 0.",
+    "Payment",
+    "status CONFIRMED, amountMinor, provider, providerReference, confirmedAt",
+    "Only fully paid orders get an invoice.",
   ],
-  [
-    "lines[].promotionId",
-    "OrderDiscount.promotionId",
-    "Only with a discount above 0.",
-  ],
-  [
-    "lines[].sellerId, commissionBasisPoints",
-    "Seller.id, the seller's rate at purchase",
-    "Optional. Gives the seller's commission and payout.",
-  ],
-  [
-    "shippingMinor, shippingMethod",
-    "Order.shippingMinor, ShippingMethod",
-    "Shipping incl. VAT; invoiced as its own line at 19 %. 0 = free.",
-  ],
-  [
-    "shippingAddress",
-    "OrderAddress",
-    "Optional. Accounting then asks Logistics for the shipment.",
-  ],
-  [
-    "totals.taxTotalMinor, grandTotalMinor",
-    "Order.taxTotalMinor, grandTotalMinor",
-    "Must equal the invoice's VAT and total.",
-  ],
-  [
-    "payment.paymentId, status, amountMinor",
-    "Payment.id, status, amountMinor",
-    "status must be CONFIRMED; amount = grand total.",
-  ],
-  [
-    "payment.provider, providerReference, confirmedAt",
-    "Payment.provider, providerReference, confirmedAt",
-    "The confirmed payment reference shown on the invoice.",
-  ],
+  ["Shipment", "status", "Shown on the invoice (Logistics)."],
 ];
 
 const errors: [string, string, string][] = [
-  [
-    "422",
-    "VALIDATION_ERROR",
-    "A field is wrong, or totals, VAT or the paid amount differ from the invoice. Nothing is created; fieldErrors names the field.",
-  ],
+  ["404", "NOT_FOUND", "No such order or invoice."],
   [
     "409",
-    "CONFLICT",
-    "The order already has an invoice, or the payment was already booked. Treat as done after a retry.",
+    "NOT_PAID",
+    "The order has no confirmed payment for its total yet. Try again after the payment.",
   ],
-  ["404", "NOT_FOUND", "No such invoice (or the order has none)."],
+  [
+    "422",
+    "DISCOUNT_NOT_ALLOCATED",
+    "The order's discount total does not match its line allocations, so VAT per line cannot be computed. Nothing is written; the order owner corrects the order.",
+  ],
+  [
+    "422",
+    "TOTAL_MISMATCH",
+    "The invoice lines would not add up to Order.grandTotalMinor. Nothing is written.",
+  ],
+  [
+    "422",
+    "INVALID_ORDER / VALIDATION_ERROR",
+    "A stored amount or the request is invalid.",
+  ],
   [
     "401 / 403",
     "UNAUTHENTICATED / FORBIDDEN",
-    "HTTP routes only: not signed in, or not Accounting staff.",
+    "HTTP routes only: not signed in, or without invoices:read / invoices:write.",
   ],
   [
     "503",
     "ACCOUNTING_UNAVAILABLE",
-    "The Accounting service is down or refused this app's token. Retry later; the payment stays confirmed.",
-  ],
-  [
-    "502",
-    "ACCOUNTING_BAD_RESPONSE",
-    "The Accounting service sent an answer this app cannot read.",
+    "The database cannot be reached. The order stays paid; try again later.",
   ],
 ];
 
@@ -173,7 +130,10 @@ function Table({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row[0]} className="border-b align-top last:border-0">
+            <tr
+              key={row.join("|")}
+              className="border-b align-top last:border-0"
+            >
               {row.map((cell, i) => (
                 <td
                   key={i}
@@ -234,8 +194,8 @@ export function AccountingDocs() {
           </h1>
           <p className="max-w-3xl text-base text-muted-foreground">
             Accounting turns every paid order into exactly one invoice with
-            German VAT, books the confirmed payment, works out Marketplace
-            commission, and shows the invoices in the{" "}
+            German VAT, stored in the shared <code>Invoice</code> and{" "}
+            <code>InvoiceLine</code> tables, and shows them in the{" "}
             <Link href="/accounting/invoices" className={link}>
               invoice workspace
             </Link>
@@ -258,78 +218,69 @@ export function AccountingDocs() {
           </ul>
         </nav>
 
-        <Section id="handover" title="Paid-order hand-over (story steps f, k)">
+        <Section
+          id="handover"
+          title="From paid order to invoice (story steps f, k)"
+        >
           <p>
             Storefront owns checkout, orders and payments; Accounting owns
-            invoices. Storefront never creates an invoice. Once a{" "}
-            <code>Payment</code> is <code>CONFIRMED</code>, Storefront tells
-            Accounting the order is paid by handing over the order and the
-            payment. Accounting checks everything first, then creates the
-            invoice and books the payment in one step, so an invoice is never
-            half made.
+            invoices. Storefront never creates an invoice. It saves the order
+            and its <code>CONFIRMED</code> payment in the shared database, and
+            Accounting builds the invoice from those rows. Invoice number:{" "}
+            <code>INV-</code> plus the order number (<code>O-123456</code> →{" "}
+            <code>INV-123456</code>).
           </p>
           <p>
-            The hand-over is one call to a server function inside the shared
-            app. No HTTP or token is needed:
+            For the invoice to appear immediately, Storefront calls one server
+            function after saving the order. No HTTP or token is needed, and a
+            second call is harmless:
           </p>
-          <Code>{inProcessExample}</Code>
+          <Code>{storefrontExample}</Code>
           <p>
-            The same body also works over HTTP as{" "}
-            <code>POST /api/v1/accounting/invoices</code>, for an Accounting
-            staff session.
+            As a safety net, the invoice workspace invoices every paid order
+            that has no invoice yet each time Accounting staff open it. So no
+            paid order stays without an invoice, even if the call is missing.
           </p>
         </Section>
 
-        <Section id="fields" title="What POST /invoices expects">
+        <Section id="reads" title="What Accounting reads">
           <p>
-            Field names follow the shared Prisma schema, so checkout can copy
-            its rows. Money is in cents with VAT included, as everywhere in the
-            shop. This example is the demo order, checked by Accounting&apos;s
-            tests:
+            Accounting writes only <code>Invoice</code> and{" "}
+            <code>InvoiceLine</code>. It reads these rows, which other teams
+            own:
           </p>
-          <Code>{JSON.stringify(examplePaidOrder, null, 2)}</Code>
           <Table
-            label="Paid order fields"
-            head={["Field", "From the shared schema", "Rule"]}
-            rows={fields}
+            label="Rows Accounting reads"
+            head={["Table", "Fields", "Note"]}
+            rows={reads}
           />
-          <p>Unknown fields are rejected, so typos never pass silently.</p>
-        </Section>
-
-        <Section id="result" title="What you get back">
-          <p>
-            <code>{"{ ok: true, data: invoice }"}</code> with status{" "}
-            <code>paid</code>. The invoice ID is <code>INV-</code> plus the
-            order ID, e.g. <code>INV-cm4x0k2a90000abcd1234efgh</code>. For the
-            example: lines 53.91, 19.99 and 4.99; VAT 8.61 + 1.31 + 0.80 ={" "}
-            <strong>10.72</strong>; total <strong>78.89</strong>; seller SEL-1
-            commission 2.40, payout 17.59. Over HTTP the invoice comes as{" "}
-            <code>{"{ data: invoice }"}</code> with status 201.
-          </p>
         </Section>
 
         <Section id="rules" title="VAT and totals">
           <ul className="list-disc space-y-1 pl-5">
             <li>
-              The invoice is the binding tax document. VAT per line, after the
-              line&apos;s discount: gross × rate / (100 + rate), rounded half up
-              to the cent. The totals are the sum of the lines.
-            </li>
-            <li>
-              Compute <code>OrderLine.taxMinor</code> and{" "}
-              <code>Order.taxTotalMinor</code> the same way and every check
-              passes. VAT taken once on a total can be a cent off (jumper plus
-              shipping: 8.61 + 0.80 = 9.41 per line, but 9.40 on 58.90), and is
-              rejected.
+              The invoice is the binding tax document. VAT per line, on the line
+              total after its discount: gross × rate / (100 % + rate), rounded
+              half up to the cent. The totals are the sums of the lines.
             </li>
             <li>
               Discounts are taken as Marketing stored them (
-              <code>OrderDiscountAllocation.amountMinor</code>, VAT included).
-              Accounting never recalculates them.
+              <code>OrderDiscountAllocation.amountMinor</code>). Accounting
+              never recalculates them.
+            </li>
+            <li>Shipping is invoiced as its own line at 19 %.</li>
+            <li>
+              The invoice must add up to exactly{" "}
+              <code>Order.grandTotalMinor</code>, the amount paid. If it does
+              not, Accounting writes nothing and lists the order under
+              &quot;Paid orders without an invoice&quot;.
             </li>
             <li>
-              Commission = line total after discount × the seller&apos;s rate /
-              10000, rounded half up. Payout = sold − commission.
+              If checkout stored a different VAT (
+              <code>Order.taxTotalMinor</code>
+              ), the invoice keeps its own VAT and shows a note. Example: a
+              mouse 59.90 with 10 % off and shipping 4.99 gives 8.61 + 0.80 =
+              9.41 per line; VAT taken once on the 58.90 total would give 9.40.
             </li>
           </ul>
         </Section>
@@ -343,13 +294,18 @@ export function AccountingDocs() {
               purchase of step l).
             </li>
             <li>
-              <code>getInvoice(invoiceId)</code> or{" "}
-              <code>GET /api/v1/accounting/invoices/{"{invoiceId}"}</code>: one
-              invoice with lines, payments and seller payouts.
+              <code>getInvoice(&quot;INV-…&quot;)</code> or{" "}
+              <code>GET /api/v1/accounting/invoices/INV-…</code>: lines,
+              payments with reference, shipment status.
             </li>
             <li>
               <code>listInvoices({"{ customerId }"})</code>: a customer&apos;s
               invoices (CRM).
+            </li>
+            <li>
+              <code>POST /api/v1/accounting/invoices</code> with{" "}
+              <code>{'{ "orderId": "O-123456" }'}</code>: invoice one order (201
+              new, 200 if it already had one).
             </li>
           </ul>
         </Section>
@@ -368,51 +324,41 @@ export function AccountingDocs() {
           />
         </Section>
 
-        <Section id="run" title="Run it locally">
-          <ol className="list-decimal space-y-1 pl-5">
-            <li>
-              Start the Accounting service from{" "}
-              <code>src/features/accounting/api</code>:{" "}
-              <code>python start.py</code> (port 8003; see its README).
-            </li>
-            <li>
-              In the root <code>.env</code>:{" "}
-              <code>ACCOUNTING_DEMO_MODE=&quot;true&quot;</code> for the local
-              demo. Otherwise sign in with an account that has the{" "}
-              <code>accountant</code> role (<code>invoices:read</code>,{" "}
-              <code>invoices:write</code>), granted on <code>/admin/users</code>
-              . <code>ACCOUNTING_API_URL</code> defaults to{" "}
-              <code>http://127.0.0.1:8003</code>.
-            </li>
-            <li>
-              Open <code>/accounting/invoices</code> and press{" "}
-              <strong>Receive a paid order</strong>.
-            </li>
-          </ol>
+        <Section id="reset" title="Reset for tests">
           <p>
-            On a shared system run the service with{" "}
-            <code>ACCOUNTING_AUTH_MODE=token</code> and the same random{" "}
-            <code>ACCOUNTING_API_TOKEN</code> on both sides. Demo mode is
-            ignored in production.
+            <code>POST /api/v1/accounting/reset</code> deletes every invoice
+            (Accounting&apos;s own tables only), so the story can start from a
+            reset. It exists only with <code>ENABLE_TEST_RESET=true</code>, the
+            same switch as Admin &amp; Identity&apos;s reset, and never in
+            production; elsewhere it answers 404.
           </p>
         </Section>
 
-        <Section id="contracts" title="Contracts and agents">
+        <Section id="run" title="Run it locally">
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>
+              Start the shared database (<code>docker compose up -d</code>) and
+              apply the migrations (<code>pnpm db:deploy</code>).
+            </li>
+            <li>
+              <code>pnpm dev</code>, sign in with an account that has the{" "}
+              <code>accountant</code> role (or set{" "}
+              <code>ACCOUNTING_DEMO_MODE=&quot;true&quot;</code> locally), and
+              open <code>/accounting/invoices</code>.
+            </li>
+            <li>
+              Place an order in the shop: its invoice appears in the workspace.
+            </li>
+          </ol>
+        </Section>
+
+        <Section id="contracts" title="Contracts">
           <ul className="list-disc space-y-1 pl-5">
             <li>
               <a href="/docs/accounting/openapi.yaml" className={link}>
                 OpenAPI of the shared-app routes
               </a>{" "}
-              (<code>/api/v1/accounting</code>).
-            </li>
-            <li>
-              <a
-                href={`${repo}/src/features/accounting/api/stufe4/openapi.yaml`}
-                className={link}
-              >
-                OpenAPI of the Accounting service
-              </a>{" "}
-              (0.5.0, where invoices are computed and stored).
+              (<code>/api/v1/accounting</code>, 2.0.0).
             </li>
             <li>
               <a
@@ -421,8 +367,8 @@ export function AccountingDocs() {
               >
                 Feature README
               </a>{" "}
-              with the mapping to the shared tables, the MCP server and the
-              agent safeguards.
+              with the data mapping, and the separate Python service and MCP
+              server used for the agent work.
             </li>
           </ul>
         </Section>

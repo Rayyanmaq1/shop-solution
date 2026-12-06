@@ -25,6 +25,7 @@ import {
 import { includedVat, roundMoney } from "@/features/storefront/utils/pricing";
 
 export const MAX_QUANTITY = 99;
+const MAX_SERVER_SYNC_ITEMS = 100;
 
 export interface CartState {
   lines: CartLine[];
@@ -32,6 +33,8 @@ export interface CartState {
   discountCode: string | null;
   /** Authoritative validation result from Marketing API */
   appliedDiscount: DiscountResult | null;
+  /** Signed-in user ID owning restored server-backed cart lines */
+  ownerUserId?: string | null;
 }
 
 const STORAGE_KEY = "storefront.cart";
@@ -46,6 +49,27 @@ const EMPTY_CART: CartState = {
 // so the parsed state is cached against the raw stored string.
 let cachedRaw: string | null = null;
 let cachedState: CartState = EMPTY_CART;
+let authenticatedUserId: string | null = null;
+let initializedUserId: string | null = null;
+let sessionGeneration = 0;
+let cartRevision = 0;
+let removedOfferItemIdsDuringSync = new Set<string>();
+let editedOfferItemIdsDuringSync = new Set<string>();
+
+interface ServerCartItem {
+  offerItemId: string;
+  productId: string;
+  quantity: number;
+}
+
+interface ServerCartResponse {
+  data?: {
+    id: string;
+    customerId: string;
+    currency: string;
+    items: ServerCartItem[];
+  };
+}
 
 function clampQuantity(quantity: number): number {
   if (!Number.isFinite(quantity)) return 1;
@@ -67,6 +91,9 @@ function parseState(raw: string | null): CartState {
           .map((line) => ({
             lineId: line.lineId,
             productId: line.productId,
+            ...(typeof line.offerItemId === "string" && line.offerItemId
+              ? { offerItemId: line.offerItemId }
+              : {}),
             variation:
               typeof line.variation === "string" ? line.variation : null,
             quantity: clampQuantity(Number(line.quantity)),
@@ -82,6 +109,8 @@ function parseState(raw: string | null): CartState {
         typeof parsed.appliedDiscount.valid === "boolean"
           ? (parsed.appliedDiscount as DiscountResult)
           : null,
+      ownerUserId:
+        typeof parsed.ownerUserId === "string" ? parsed.ownerUserId : null,
     };
   } catch {
     return EMPTY_CART; // unreadable data — start with an empty cart
@@ -102,7 +131,7 @@ function readState(): CartState {
   return cachedState;
 }
 
-function writeState(next: CartState): void {
+function writeState(next: CartState, syncToServer = false): void {
   cachedState = next;
   cachedRaw = JSON.stringify(next);
   try {
@@ -111,6 +140,156 @@ function writeState(next: CartState): void {
     // storage blocked — keep the in-memory copy
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
+  if (syncToServer) {
+    cartRevision += 1;
+    if (authenticatedUserId) {
+      void pushCartToServer(next.lines, sessionGeneration);
+    }
+  }
+}
+
+async function pushCartToServer(
+  lines: CartLine[],
+  generation = sessionGeneration,
+): Promise<void> {
+  if (!authenticatedUserId || generation !== sessionGeneration) return;
+  const boundedLines = lines.slice(0, MAX_SERVER_SYNC_ITEMS);
+  try {
+    await fetch("/api/v1/storefront/cart", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: boundedLines.map((line) => ({
+          ...(line.offerItemId ? { offerItemId: line.offerItemId } : {}),
+          productId: line.productId,
+          variation: line.variation,
+          quantity: line.quantity,
+        })),
+      }),
+    });
+  } catch {
+    // Keep local cart state if server sync fails
+  }
+}
+
+/**
+ * Updates the active signed-in user for server cart sync. When signed in,
+ * loads/provisions the customer's server cart via getOrCreateCustomer and
+ * merges any server-stored items into the local store.
+ */
+export async function syncCartSession(userId: string | null): Promise<void> {
+  if (!userId) {
+    authenticatedUserId = null;
+    initializedUserId = null;
+    sessionGeneration += 1;
+    removedOfferItemIdsDuringSync.clear();
+    editedOfferItemIdsDuringSync.clear();
+    if (readState().ownerUserId) {
+      writeState(EMPTY_CART, false);
+    }
+    return;
+  }
+  if (authenticatedUserId === userId && initializedUserId === userId) {
+    return;
+  }
+  if (authenticatedUserId !== userId) {
+    authenticatedUserId = userId;
+    initializedUserId = null;
+    sessionGeneration += 1;
+  }
+
+  const generation = sessionGeneration;
+  const startRevision = cartRevision;
+  removedOfferItemIdsDuringSync = new Set<string>();
+  editedOfferItemIdsDuringSync = new Set<string>();
+
+  try {
+    const response = await fetch("/api/v1/storefront/cart", {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    if (generation !== sessionGeneration || !response.ok) return;
+    const payload = (await response.json()) as ServerCartResponse;
+    if (generation !== sessionGeneration) return;
+
+    initializedUserId = userId;
+    const serverItems = payload.data?.items ?? [];
+    const rawCurrent = readState();
+    const current =
+      rawCurrent.ownerUserId && rawCurrent.ownerUserId !== userId
+        ? EMPTY_CART
+        : rawCurrent;
+
+    if (serverItems.length === 0) {
+      if (current.lines.some((line) => Boolean(line.offerItemId))) {
+        await pushCartToServer(current.lines, generation);
+      }
+      if (current.ownerUserId !== userId) {
+        writeState({ ...current, ownerUserId: userId }, false);
+      }
+      return;
+    }
+
+    const editedDuringFetch = cartRevision !== startRevision;
+    const mergedLines = [...current.lines];
+    const serverOfferIds = new Set(serverItems.map((item) => item.offerItemId));
+    let changedFromServer = current.ownerUserId !== userId;
+
+    for (const serverItem of serverItems) {
+      if (
+        editedDuringFetch &&
+        removedOfferItemIdsDuringSync.has(serverItem.offerItemId)
+      ) {
+        continue;
+      }
+      const existingIndex = mergedLines.findIndex(
+        (line) => line.offerItemId === serverItem.offerItemId,
+      );
+      const serverQty = clampQuantity(serverItem.quantity);
+      if (existingIndex === -1) {
+        const nullVariationId = `${serverItem.productId}::`;
+        const hasNullVariationLine = mergedLines.some(
+          (line) => line.lineId === nullVariationId,
+        );
+        mergedLines.push({
+          lineId: hasNullVariationLine
+            ? `${serverItem.productId}::${serverItem.offerItemId}`
+            : nullVariationId,
+          productId: serverItem.productId,
+          offerItemId: serverItem.offerItemId,
+          variation: null,
+          quantity: serverQty,
+        });
+        changedFromServer = true;
+      } else if (
+        !editedOfferItemIdsDuringSync.has(serverItem.offerItemId) &&
+        mergedLines[existingIndex].quantity !== serverQty
+      ) {
+        mergedLines[existingIndex] = {
+          ...mergedLines[existingIndex],
+          quantity: serverQty,
+        };
+        changedFromServer = true;
+      }
+    }
+
+    if (changedFromServer) {
+      writeState(
+        { ...current, lines: mergedLines, ownerUserId: userId },
+        false,
+      );
+    }
+
+    const hasLocalOnlyOfferItems = mergedLines.some(
+      (line) =>
+        Boolean(line.offerItemId) && !serverOfferIds.has(line.offerItemId!),
+    );
+    if (hasLocalOnlyOfferItems || editedDuringFetch) {
+      await pushCartToServer(mergedLines, generation);
+    }
+  } catch {
+    // Fallback to localStorage cart when offline
+  }
 }
 
 function subscribe(onChange: () => void): () => void {
@@ -129,41 +308,74 @@ export function addToCart(
   productId: string,
   variation: string | null,
   quantity: number,
+  offerItemId?: string,
 ): void {
   const state = readState();
   const lineId = `${productId}::${variation ?? ""}`;
-  const existing = state.lines.find((line) => line.lineId === lineId);
+  const existing = state.lines.find(
+    (line) =>
+      (offerItemId && line.offerItemId === offerItemId) ||
+      line.lineId === lineId,
+  );
+  const editedOfferId = offerItemId ?? existing?.offerItemId;
+  if (editedOfferId) {
+    editedOfferItemIdsDuringSync.add(editedOfferId);
+  }
   const lines = existing
     ? state.lines.map((line) =>
-        line.lineId === lineId
-          ? { ...line, quantity: clampQuantity(line.quantity + quantity) }
+        line.lineId === existing.lineId
+          ? {
+              ...line,
+              ...(offerItemId ? { offerItemId } : {}),
+              quantity: clampQuantity(line.quantity + quantity),
+            }
           : line,
       )
     : [
         ...state.lines,
-        { lineId, productId, variation, quantity: clampQuantity(quantity) },
+        {
+          lineId,
+          productId,
+          ...(offerItemId ? { offerItemId } : {}),
+          variation,
+          quantity: clampQuantity(quantity),
+        },
       ];
-  writeState({ ...state, lines });
+  writeState({ ...state, lines }, true);
 }
 
 export function setLineQuantity(lineId: string, quantity: number): void {
   const state = readState();
-  writeState({
-    ...state,
-    lines: state.lines.map((line) =>
-      line.lineId === lineId
-        ? { ...line, quantity: clampQuantity(quantity) }
-        : line,
-    ),
-  });
+  const target = state.lines.find((line) => line.lineId === lineId);
+  if (target?.offerItemId) {
+    editedOfferItemIdsDuringSync.add(target.offerItemId);
+  }
+  writeState(
+    {
+      ...state,
+      lines: state.lines.map((line) =>
+        line.lineId === lineId
+          ? { ...line, quantity: clampQuantity(quantity) }
+          : line,
+      ),
+    },
+    true,
+  );
 }
 
 export function removeLine(lineId: string): void {
   const state = readState();
-  writeState({
-    ...state,
-    lines: state.lines.filter((line) => line.lineId !== lineId),
-  });
+  const target = state.lines.find((line) => line.lineId === lineId);
+  if (target?.offerItemId) {
+    removedOfferItemIdsDuringSync.add(target.offerItemId);
+  }
+  writeState(
+    {
+      ...state,
+      lines: state.lines.filter((line) => line.lineId !== lineId),
+    },
+    true,
+  );
 }
 
 export function setCartDiscount(
@@ -183,7 +395,7 @@ export function setCartDiscountCode(code: string | null): void {
 }
 
 export function clearCart(): void {
-  writeState(EMPTY_CART);
+  writeState(EMPTY_CART, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -238,6 +450,7 @@ export function summariseCart(state: CartState, shippingCost = 0): CartSummary {
     items.push({
       itemId: line.lineId,
       productId: product.productId,
+      ...(line.offerItemId ? { offerItemId: line.offerItemId } : {}),
       categoryId: product.category,
       productName: product.name,
       sellerName: product.sellerName,

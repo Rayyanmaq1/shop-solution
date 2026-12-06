@@ -1,18 +1,15 @@
-// Accounting's client-safe public API: the paid-order rules and the invoice types.
-export {
-  paidOrderSchema,
-  type PaidOrder,
-  type PaidOrderInput,
-} from "./schemas/paid-order.schema";
+// Accounting's client-safe public API: the invoice types, the VAT rule and money formatting.
 export type {
   AccountingResult,
   Invoice,
   InvoiceLine,
   InvoicePayment,
   InvoiceSummary,
+  InvoicingProblem,
   PaymentStatus,
-  SellerPayout,
-  ShipmentStatus,
 } from "./types/invoice";
-export { examplePaidOrder } from "./utils/example-paid-order";
+export {
+  includedVatMinor,
+  invoiceNumberFor,
+} from "./utils/invoice-calculation";
 export { formatMinor } from "./utils/money";

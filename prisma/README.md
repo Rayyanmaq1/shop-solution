@@ -1,12 +1,41 @@
-# Shared database rules
+# Database
 
-Use [the application schema](schema.prisma) and its [migration history](migrations/) as the runtime source of truth. The [canonical shop design](../docs/commerce/README.md) explains the models and the remaining feature integration decisions.
+Every student uses their own Neon database and this shared schema. Do not share a database URL, and do not commit one.
 
-- Reuse the shared product, seller offer, customer, and order IDs. Check the existing schema and public contracts before introducing a new model. Add a separate table only when it represents a distinct business record or an agreed derived view.
-- Keep each write behind the responsible feature's documented server interface. Check the actor's permission and validate input with Zod. Coordinate shared entities with affected teams and confirm the writer for an unassigned domain before implementing its contract.
-- Preserve history using deliberate snapshots, such as the order price and shipping address at purchase. Document the reason for a snapshot or derived value and its source. Use integer minor units and an explicit currency for new commerce data. Keep existing wire formats compatible through agreed adapters.
-- Include schema changes, a new migration, and any contract changes in the same PR. Preserve applied migrations. For data-changing work, document the backfill, how to verify record counts and totals, and how to recover if a migration stops partway.
-- Generate the client with `pnpm db:generate`. Use `pnpm db:migrate --name describe-change` to generate and apply a development migration against a disposable local database. Validate local rehearsal targets before running commands. Use `pnpm db:deploy` to apply committed migrations to approved environments at the agreed rollout step.
-- Rehearse a schema change on an empty database and, where existing data is affected, an upgrade from the previous migration with representative fixtures. Report commands, results, and any unverified environments in the PR. Keep shared or production credentials out of code, logs, and PRs.
+## Your own database
 
-Admin & Identity owns the Better Auth models. Changes to identity fields or authorization contracts require its review.
+1. Create a free project at [neon.tech](https://neon.tech).
+2. Copy the Postgres connection string.
+3. Paste it into your local `.env` as `DATABASE_URL`. `.env` stays untracked.
+4. From a current `main`, apply the migrations that are already in the repo:
+
+```sh
+pnpm db:generate
+pnpm db:deploy
+```
+
+`pnpm db:deploy` only applies migration folders that are already committed. It does not invent new ones. Docker Compose remains available if you want Postgres on your machine instead of Neon. Point `DATABASE_URL` at that database and run the same two commands.
+
+There is no shared `pnpm db:seed` yet. Do not put demo rows, permissions, or accounts inside a migration file.
+
+## Change the schema, not a SQL file
+
+`prisma/schema.prisma` is the file you edit. You do not write a migration SQL file yourself, and you do not edit a migration that is already on `main`.
+
+When you need a column or a table:
+
+1. Edit `prisma/schema.prisma`.
+2. Generate the migration from that schema against your own database:
+
+```sh
+pnpm db:migrate --name add-offer-image-url
+```
+
+3. Commit both `prisma/schema.prisma` and the new folder Prisma creates under `prisma/migrations/`.
+4. Say in the PR which models changed and which teams read or write them.
+
+Prisma writes the SQL. If you create or paste a `migration.sql` without changing the schema, the schema and the database drift apart and the next person's `pnpm db:deploy` fails.
+
+Money stays an integer number of cents plus a currency. Reuse the existing product, seller, customer, and order ids before adding a new model.
+
+Admin & Identity owns the Better Auth models. Ask that team before changing `User`, `Session`, `Account`, `Verification`, or the role tables.

@@ -3,6 +3,7 @@ import type { Offer } from "@/features/marketplace/types/marketplace";
 import { catalogSchema } from "../schemas/contracts";
 import {
   absoluteImageUrl,
+  appOrigin,
   mapDiscoveryOffer,
 } from "../server/repositories/catalog-source";
 import { catalogSnapshot } from "../server/repositories/snapshots";
@@ -40,6 +41,15 @@ function marketplaceOffer(patch: Partial<Offer> = {}): Offer {
 }
 
 describe("catalog mapping", () => {
+  it("uses the deployed host when the auth URL is unset", () => {
+    expect(
+      appOrigin({
+        VERCEL_ENV: "production",
+        VERCEL_PROJECT_PRODUCTION_URL: "shop-solution.vercel.app",
+      }),
+    ).toBe("https://shop-solution.vercel.app");
+  });
+
   it("maps a marketplace offer onto the search offer", () => {
     expect(mapDiscoveryOffer(marketplaceOffer(), origin)).toMatchObject({
       offerId: "off_a",

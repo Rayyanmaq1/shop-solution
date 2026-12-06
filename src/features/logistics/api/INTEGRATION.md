@@ -65,6 +65,21 @@ list of methods with `code` (`STANDARD` or `EXPRESS`, the value to send as
 `estimatedDeliveryDays` (`min`, `max`) and `price` (`amountMinor`, `currency`;
 `499` means 4.99 EUR). Prices and delivery times are demo values.
 
+| Code       | Carrier | Delivery         | Price   |
+| ---------- | ------- | ---------------- | ------- |
+| `STANDARD` | DHL     | 2–4 working days | 4.99 €  |
+| `EXPRESS`  | UPS     | 1–2 working days | 12.99 € |
+
+**In the shared app.** The checkout calls
+`GET /api/v1/logistics/shipping-methods`, which returns the same body without a
+session or token and answers `422` to query parameters. When an order is saved,
+call `ensureShippingMethod(tx, shippingMethodCode)` from
+`@/features/logistics/server` inside the order transaction and use the returned
+row's `id`, `priceMinor` and `currency`. It writes Logistics' values into the
+shared `shipping_method` table, which only Logistics writes. The list in
+`utils/shipping-methods.ts` and the Python API's `SHIPPING_METHODS` are kept
+equal by `tests/shipping-methods.test.ts`.
+
 ## Storefront reads shipment status (optional)
 
 Live parcel tracking is done by the carrier. Storefront may show a one-line note

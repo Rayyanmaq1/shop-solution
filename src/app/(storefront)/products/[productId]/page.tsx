@@ -234,8 +234,11 @@ export default async function ProductDetailPage(props: {
         <ProductInfoSections product={product} />
       </section>
 
-      {/* ── Related products: Search & Recommendations (preview data in development) ── */}
-      <RelatedProducts productId={product.productId} />
+      {/* ── Related products: Search & Recommendations catalog API ── */}
+      <RelatedProducts
+        productId={product.productId}
+        productName={product.name}
+      />
     </div>
   );
 }

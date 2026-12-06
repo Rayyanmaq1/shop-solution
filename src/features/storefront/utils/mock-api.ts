@@ -374,3 +374,83 @@ export async function placeOrder(
     createdAt: new Date().toISOString(),
   };
 }
+
+export async function submitCheckoutOrder(
+  checkoutData: CheckoutData,
+  isAuthenticated: boolean,
+): Promise<ConfirmedOrder> {
+  if (!isAuthenticated) {
+    return placeOrder(checkoutData);
+  }
+
+  const shippingMethodCode: "STANDARD" | "EXPRESS" =
+    checkoutData.shippingMethodCode === "EXPRESS" ||
+    checkoutData.shippingMethod.toUpperCase().includes("EXPRESS")
+      ? "EXPRESS"
+      : "STANDARD";
+
+  const response = await fetch("/api/v1/storefront/orders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      shippingAddress: {
+        recipientName: checkoutData.shippingAddress.fullName,
+        street:
+          `${checkoutData.shippingAddress.street} ${checkoutData.shippingAddress.houseNumber}`.trim(),
+        postalCode: checkoutData.shippingAddress.postcode,
+        city: checkoutData.shippingAddress.city,
+        country: getCountryIsoCode(checkoutData.shippingAddress.country),
+      },
+      shippingMethodCode,
+      paymentMethod: checkoutData.paymentMethod,
+      ...(checkoutData.discountCode
+        ? { discountCode: checkoutData.discountCode }
+        : {}),
+      discountMinor: Math.max(0, Math.round(checkoutData.discountAmount * 100)),
+      items: checkoutData.cartItems.map((item) => ({
+        productId: item.productId,
+        ...(item.offerItemId ? { offerItemId: item.offerItemId } : {}),
+        quantity: item.quantity,
+      })),
+    }),
+  });
+
+  if (response.status === 503) {
+    throw new OrderError("unavailable");
+  }
+
+  if (response.status === 400) {
+    throw new OrderError("failed");
+  }
+
+  if (response.ok) {
+    const payload = (await response.json()) as {
+      data?:
+        | {
+            persisted: true;
+            orderId: string;
+            customerId: string;
+            paymentReference: string;
+            placedAt: string;
+            grandTotalMinor: number;
+          }
+        | { persisted: false; reason: string };
+    };
+
+    if (payload.data?.persisted) {
+      return {
+        ...checkoutData,
+        customerId: payload.data.customerId,
+        orderId: payload.data.orderId,
+        paymentReference: payload.data.paymentReference,
+        shippingMethodCode,
+        totalAmount: payload.data.grandTotalMinor / 100,
+        status: "confirmed",
+        paymentStatus: "pending",
+        createdAt: payload.data.placedAt,
+      };
+    }
+  }
+
+  return placeOrder(checkoutData);
+}

@@ -1,18 +1,26 @@
 import "server-only";
 
 import { NextResponse } from "next/server";
+import { invoiceOrderBodySchema } from "../../schemas/invoice.schema";
 import type { AccountingResult } from "../../types/invoice";
 import {
-  receivePaidOrder,
   getInvoice,
+  invoiceOrder,
   listInvoices,
+  resetAccounting,
 } from "../services/invoices";
+import {
+  approvePayment,
+  listPaymentsToApprove,
+  rejectPayment,
+} from "../services/payments";
 import { checkAccountingStaff, type AccountingPermission } from "../session";
 
-// /api/v1/accounting/... (contract: src/features/accounting/contract/openapi.yaml)
+// /api/v1/accounting/... (contract: src/features/accounting/contract/openapi.yaml 2.1.0)
 //   success: { "data": ... }
 //   error:   { "error": { "code", "message", "fieldErrors"? } }  (the shared envelope)
-// Storefront hands over paid orders in-process with receivePaidOrder instead.
+// Storefront saves orders with a PENDING payment; Accounting staff approve them here or in
+// the invoice workspace.
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -72,7 +80,7 @@ export function listInvoicesHandler(request: Request) {
   });
 }
 
-// POST /api/v1/accounting/invoices   body: the paid order (paid-order.schema.ts)
+// POST /api/v1/accounting/invoices   body: { "orderId": "O-123456" }
 export function createInvoiceHandler(request: Request) {
   return asStaff(request, "invoices:write", async () => {
     let body: unknown;
@@ -81,13 +89,25 @@ export function createInvoiceHandler(request: Request) {
     } catch {
       return fail(422, "VALIDATION_ERROR", "The body is not valid JSON.");
     }
-    return respond(await receivePaidOrder(body), 201);
+    const parsed = invoiceOrderBodySchema.safeParse(body);
+    if (!parsed.success)
+      return fail(
+        422,
+        "VALIDATION_ERROR",
+        'Send { "orderId": "<the order ID>" }.',
+      );
+    const result = await invoiceOrder(parsed.data.orderId);
+    if (!result.ok) return respond(result);
+    return NextResponse.json(
+      { data: result.data.invoice },
+      { status: result.data.created ? 201 : 200, headers: NO_STORE },
+    );
   });
 }
 
 type IdContext = { params: Promise<{ invoiceId: string }> };
 
-// GET /api/v1/accounting/invoices/{invoiceId}
+// GET /api/v1/accounting/invoices/{invoiceId}   (the invoice number, e.g. INV-123456)
 export function getInvoiceHandler(request: Request, context: IdContext) {
   return asStaff(request, "invoices:read", async () => {
     const { invoiceId } = await context.params;
@@ -95,8 +115,48 @@ export function getInvoiceHandler(request: Request, context: IdContext) {
     try {
       id = decodeURIComponent(invoiceId);
     } catch {
-      // malformed escape: the ID check in getInvoice answers 422
+      // malformed escape: the number check in getInvoice answers 422
     }
     return respond(await getInvoice(id));
   });
+}
+
+// POST /api/v1/accounting/reset   test environments only (ENABLE_TEST_RESET=true), like
+// Admin & Identity's reset; answers 404 everywhere else.
+export async function resetHandler() {
+  return respond(await resetAccounting());
+}
+
+// GET /api/v1/accounting/payments   orders whose payment waits for approval
+export function listPaymentsHandler(request: Request) {
+  return asStaff(request, "invoices:read", async () =>
+    respond(await listPaymentsToApprove()),
+  );
+}
+
+type OrderContext = { params: Promise<{ orderId: string }> };
+
+async function orderIdOf(context: OrderContext) {
+  const { orderId } = await context.params;
+  try {
+    return decodeURIComponent(orderId);
+  } catch {
+    return orderId;
+  }
+}
+
+// POST /api/v1/accounting/payments/{orderId}/approve
+//   confirms the payment, writes the invoice, requests the shipment
+export function approvePaymentHandler(request: Request, context: OrderContext) {
+  return asStaff(request, "invoices:write", async () => {
+    const result = await approvePayment(await orderIdOf(context));
+    return respond(result, result.ok && result.data.approved ? 201 : 200);
+  });
+}
+
+// POST /api/v1/accounting/payments/{orderId}/reject   the payment becomes FAILED
+export function rejectPaymentHandler(request: Request, context: OrderContext) {
+  return asStaff(request, "invoices:write", async () =>
+    respond(await rejectPayment(await orderIdOf(context))),
+  );
 }

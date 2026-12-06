@@ -44,7 +44,7 @@ export function OwnAccountView({
               <dd className="break-words">{result.account.name}</dd>
               <dt className="text-muted-foreground">Email</dt>
               <dd className="break-all">{result.account.email}</dd>
-              <dt className="text-muted-foreground">Email address</dt>
+              <dt className="text-muted-foreground">Email status</dt>
               <dd>
                 {result.account.emailVerified ? "Verified" : "Not verified"}
               </dd>

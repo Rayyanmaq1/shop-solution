@@ -7,14 +7,19 @@ import {
 } from "@/shared/components/ui/card";
 import type { Invoice } from "../types/invoice";
 import { formatMinor } from "../utils/money";
+import { RetryShipment } from "./payment-decision";
 
 const PAYMENT_LABEL = { open: "Open", paid: "Paid", refunded: "Refunded" };
-const SHIPMENT_LABEL = {
-  not_required: "No shipment needed",
-  awaiting_payment: "Waiting for payment",
-  pending: "Shipment requested, not confirmed yet",
-  created: "Shipment created",
-  rejected: "Shipment rejected by Logistics",
+// Logistics' shipment statuses (ShipmentStatus in the shared schema).
+const SHIPMENT_LABEL: Record<string, string> = {
+  CREATED: "Shipment created",
+  LABEL_CREATED: "Label created",
+  IN_TRANSIT: "In transit",
+  OUT_FOR_DELIVERY: "Out for delivery",
+  DELIVERED: "Delivered",
+  DELIVERY_FAILED: "Delivery failed",
+  RETURNED: "Returned",
+  CANCELLED: "Cancelled",
 };
 
 const dateTime = new Intl.DateTimeFormat("en-GB", {
@@ -39,7 +44,13 @@ function Th({ children, end }: { children: React.ReactNode; end?: boolean }) {
   );
 }
 
-export function InvoiceDetail({ invoice }: { invoice: Invoice }) {
+export function InvoiceDetail({
+  invoice,
+  mayWrite = false,
+}: {
+  invoice: Invoice;
+  mayWrite?: boolean;
+}) {
   const money = (minor: number | null) =>
     minor === null ? "–" : formatMinor(minor, invoice.currency);
   return (
@@ -51,13 +62,9 @@ export function InvoiceDetail({ invoice }: { invoice: Invoice }) {
           </h2>
         </CardTitle>
         <CardDescription>
-          Order <span className="font-mono">{invoice.orderId}</span>
-          {invoice.customerId && (
-            <>
-              {" "}
-              · Customer <span className="font-mono">{invoice.customerId}</span>
-            </>
-          )}
+          Order <span className="font-mono">{invoice.orderId}</span> · Customer{" "}
+          <span className="font-mono">{invoice.customerId}</span> · issued{" "}
+          {formatDate(invoice.issuedAt)}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
@@ -71,7 +78,10 @@ export function InvoiceDetail({ invoice }: { invoice: Invoice }) {
           <div>
             <dt className="text-muted-foreground">Shipment</dt>
             <dd className="font-medium">
-              {SHIPMENT_LABEL[invoice.shipmentStatus]}
+              {invoice.shipmentStatus
+                ? (SHIPMENT_LABEL[invoice.shipmentStatus] ??
+                  invoice.shipmentStatus)
+                : "No shipment yet"}
               {invoice.shipmentId && (
                 <span className="block font-mono font-normal">
                   {invoice.shipmentId}
@@ -92,6 +102,12 @@ export function InvoiceDetail({ invoice }: { invoice: Invoice }) {
             </dd>
           </div>
         </dl>
+
+        {mayWrite &&
+          invoice.paymentStatus === "paid" &&
+          invoice.shipmentStatus === null && (
+            <RetryShipment orderId={invoice.orderId} />
+          )}
 
         <div
           role="region"
@@ -117,20 +133,8 @@ export function InvoiceDetail({ invoice }: { invoice: Invoice }) {
             </thead>
             <tbody className="tabular-nums">
               {invoice.lines.map((line) => (
-                <tr key={line.productId} className="border-b">
-                  <td className="py-2 pr-4">
-                    <div className="font-medium">
-                      {line.description ?? line.productId}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {[
-                        line.promotionId && `Promotion ${line.promotionId}`,
-                        line.sellerId && `Seller ${line.sellerId}`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  </td>
+                <tr key={line.lineNumber} className="border-b">
+                  <td className="py-2 pr-4 font-medium">{line.description}</td>
                   <td className="py-2 pr-4 text-right">{line.quantity}</td>
                   <td className="py-2 pr-4 text-right">
                     {money(line.unitPriceMinor)}
@@ -198,27 +202,13 @@ export function InvoiceDetail({ invoice }: { invoice: Invoice }) {
           )}
         </section>
 
-        {invoice.sellerPayouts.length > 0 && (
-          <section aria-labelledby="payouts-title" className="grid gap-2">
-            <h3 id="payouts-title" className="font-semibold">
-              Marketplace sellers
-            </h3>
-            <ul className="grid gap-1 text-sm tabular-nums">
-              {invoice.sellerPayouts.map((payout) => (
-                <li key={payout.sellerId}>
-                  <span className="font-mono">{payout.sellerId}</span>: sold{" "}
-                  {money(payout.grossMinor)}, commission{" "}
-                  {money(payout.commissionMinor)}, payout{" "}
-                  <span className="font-medium">
-                    {money(payout.payoutMinor)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <p className="text-xs text-muted-foreground">
-              Calculated only; Accounting pays nobody.
-            </p>
-          </section>
+        {invoice.checkoutVatMinor !== invoice.vatTotalMinor && (
+          <p className="rounded-md border border-border-emphasis p-3 text-sm">
+            Checkout stored a VAT of {money(invoice.checkoutVatMinor)} for this
+            order. The invoice is the binding tax document and shows{" "}
+            {money(invoice.vatTotalMinor)}: VAT per line after the discount,
+            rounded half up.
+          </p>
         )}
       </CardContent>
     </Card>

@@ -43,7 +43,7 @@ import {
 import {
   OrderError,
   fetchShippingMethods,
-  placeOrder,
+  submitCheckoutOrder,
 } from "@/features/storefront/utils/mock-api";
 import { recordOrderPlacedEvent } from "@/features/storefront/utils/marketing-api";
 import {
@@ -147,15 +147,20 @@ function ProgressBar({ currentStep }: { currentStep: Step }) {
         {STEPS.map((step, idx) => {
           const isActive = step.id === currentStep;
           const isCompleted = step.id < currentStep;
+          const isLast = idx === STEPS.length - 1;
           return (
             <li
               key={step.id}
-              className="flex items-center flex-1"
+              className={
+                isLast
+                  ? "flex items-center shrink-0"
+                  : "flex items-center flex-1 min-w-0"
+              }
               aria-current={isActive ? "step" : undefined}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <div
-                  className="w-7 h-7 flex items-center justify-center text-xs font-semibold transition-colors"
+                  className="w-7 h-7 shrink-0 flex items-center justify-center text-xs font-semibold transition-colors"
                   style={{
                     borderRadius: "var(--radius)",
                     background:
@@ -180,7 +185,7 @@ function ProgressBar({ currentStep }: { currentStep: Step }) {
                 </span>
                 <span
                   aria-hidden="true"
-                  className="text-xs hidden sm:inline-block font-medium"
+                  className="text-xs hidden sm:inline-block font-medium whitespace-nowrap"
                   style={{
                     color: isActive
                       ? "var(--color-primary)"
@@ -194,7 +199,7 @@ function ProgressBar({ currentStep }: { currentStep: Step }) {
                 </span>
               </div>
               {/* Connector line */}
-              {idx < STEPS.length - 1 && (
+              {!isLast && (
                 <div
                   className="flex-1 h-0.5 mx-3"
                   style={{
@@ -1642,7 +1647,9 @@ function StepConfirmation({
           shippingCost={confirmation.shippingCost}
           vatAmount={confirmation.vatAmount}
           total={order.totalAmount}
-          totalLabel="Total Paid"
+          totalLabel={
+            order.paymentStatus === "pending" ? "Order Total" : "Total Paid"
+          }
         />
       </div>
 
@@ -1682,6 +1689,14 @@ function StepConfirmation({
             </span>
             <CreditCardIcons size="sm" brand={detectedBrand} />
           </div>
+          {order.paymentStatus === "pending" && (
+            <p
+              className="text-xs mt-1"
+              style={{ color: "var(--color-text-muted)" }}
+            >
+              Pending Accounting approval
+            </p>
+          )}
         </div>
       </div>
 
@@ -1869,21 +1884,6 @@ export default function CheckoutPage() {
       selectedShipping.code ||
       (selectedShipping.id === "express-delivery" ? "EXPRESS" : "STANDARD");
 
-    const order = await placeOrder({
-      customerId: isGuestMode ? null : mockLoggedInCustomer.customerId,
-      guestEmail: isGuestMode ? guestEmail.trim() : null,
-      shippingAddress,
-      billingAddress: billingSameAsShipping ? shippingAddress : billingAddress,
-      shippingMethod: selectedShipping.label,
-      shippingMethodCode,
-      paymentMethod: paymentMethodLabel,
-      cartItems: summary.items,
-      subtotal: summary.subtotal,
-      discountAmount: summary.discountAmount,
-      totalAmount: summary.total,
-      currency: "EUR",
-    });
-
     const appliedCode = summary.discount?.valid
       ? summary.discountCode
       : summary.discountAmount > 0
@@ -1891,6 +1891,27 @@ export default function CheckoutPage() {
         : null;
     const isPromotion = summary.discount?.appliedBy === "promotion";
     const eventDiscountCode = isPromotion ? null : appliedCode;
+
+    const order = await submitCheckoutOrder(
+      {
+        customerId: isGuestMode ? null : mockLoggedInCustomer.customerId,
+        guestEmail: isGuestMode ? guestEmail.trim() : null,
+        shippingAddress,
+        billingAddress: billingSameAsShipping
+          ? shippingAddress
+          : billingAddress,
+        shippingMethod: selectedShipping.label,
+        shippingMethodCode,
+        paymentMethod: paymentMethodLabel,
+        cartItems: summary.items,
+        subtotal: summary.subtotal,
+        discountCode: eventDiscountCode,
+        discountAmount: summary.discountAmount,
+        totalAmount: summary.total,
+        currency: "EUR",
+      },
+      !isGuestMode,
+    );
 
     setConfirmation({
       order,
@@ -1906,7 +1927,9 @@ export default function CheckoutPage() {
     // Notify Marketing of order placement (records redemption if discount applied; omitted if automatic promotion won, MAR-21)
     recordOrderPlacedEvent({
       orderId: order.orderId,
-      customerId: isGuestMode ? null : mockLoggedInCustomer.customerId,
+      customerId:
+        order.customerId ??
+        (isGuestMode ? null : mockLoggedInCustomer.customerId),
       guestEmail: isGuestMode ? guestEmail.trim() : null,
       items: summary.items,
       total: summary.total,

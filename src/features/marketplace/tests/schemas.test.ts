@@ -58,6 +58,47 @@ describe("registerSellerSchema", () => {
 });
 
 describe("createOfferSchema", () => {
+  const photo = {
+    url: "https://test.ufs.sh/f/photo",
+    mediaType: "image/png",
+    byteSize: 8 * 1024 * 1024,
+    proof: "a".repeat(64),
+  };
+  const uploadInput = { ...product, imageKeys: [] };
+
+  it("accepts four UploadThing product photos at the size limit", () => {
+    const uploadedPhotos = Array.from({ length: 4 }, (_, index) => ({
+      ...photo,
+      url: photo.url + index,
+    }));
+    expect(
+      createOfferSchema.safeParse({ ...uploadInput, uploadedPhotos }).success,
+    ).toBe(true);
+    expect(
+      createOfferSchema.safeParse({
+        ...uploadInput,
+        uploadedPhotos: [...uploadedPhotos, photo],
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    [[photo, photo]],
+    [[{ ...photo, byteSize: photo.byteSize + 1 }]],
+    [[{ ...photo, url: "http://test.ufs.sh/f/photo" }]],
+  ])("rejects invalid photo batches (%j)", (uploadedPhotos) => {
+    expect(
+      createOfferSchema.safeParse({ ...uploadInput, uploadedPhotos }).success,
+    ).toBe(false);
+  });
+
+  it("rejects mixing uploaded product photos with legacy product image keys", () => {
+    expect(
+      createOfferSchema.safeParse({ ...product, uploadedPhotos: [photo] })
+        .success,
+    ).toBe(false);
+  });
+
   it("accepts a simple product", () => {
     expect(createOfferSchema.safeParse(product).success).toBe(true);
   });

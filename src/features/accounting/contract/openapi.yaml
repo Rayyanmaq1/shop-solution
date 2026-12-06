@@ -1,31 +1,34 @@
 openapi: 3.1.0
 info:
   title: Accounting in the shared app
-  version: 1.0.0
-  summary: Paid order in, invoice out. Routes under /api/v1/accounting.
+  version: 2.0.0
+  summary: Every paid order gets one invoice, stored in the shared database.
   description: |
     Storefront owns checkout, orders and payments; Accounting owns invoices. Storefront
-    creates no invoice: once a `Payment` is `CONFIRMED` it hands the paid order (order and
-    payment) to Accounting, which checks them, creates the invoice with German VAT and
-    books the payment in one step.
+    saves the order and its CONFIRMED payment in the shared database; Accounting builds the
+    invoice from those rows and stores it in the shared tables Invoice and InvoiceLine.
+    Storefront creates no invoice.
 
-    Inside the shared app, Storefront hands over with `receivePaidOrder(paidOrder)` from
-    `@/features/accounting/server` with the same body; it returns
-    `{ ok: true, data }` or `{ ok: false, status, code, message, fieldErrors? }`.
-    The HTTP routes below need a signed-in account with Admin & Identity's
-    `invoices:read` (GET) or `invoices:write` (POST); the `accountant` role has both.
+    Inside the shared app, Storefront calls `invoiceOrder(order.id)` from
+    `@/features/accounting/server` after saving the order (one call; a second call is
+    harmless). As a safety net the invoice workspace invoices every paid order without an
+    invoice whenever Accounting staff open it. The HTTP routes below need a signed-in
+    account with Admin & Identity's `invoices:read` (GET) or `invoices:write` (POST); the
+    `accountant` role has both.
 
-    Conventions: field names follow the shared Prisma schema; money is int cents with
-    VAT included; only `EUR`. The invoice is the binding tax document: VAT per line
-    after the line's discount, gross x rate / (100 + rate), rounded half up; totals
-    are the sum of the lines. Shipping is invoiced as its own line at 19 %.
+    Rules: money is int cents with VAT included. The invoice is the binding tax document:
+    VAT per line on the line total after its stored discount (OrderDiscountAllocation),
+    gross x rate / (100 % + rate), rounded half up; shipping is its own line at 19 %;
+    totals are the sums of the lines and must equal Order.grandTotalMinor, the amount paid.
+    Invoice number: INV- plus the order number (O-123456 -> INV-123456).
 
-    The invoices are computed and stored by the Accounting service
-    (`src/features/accounting/api/stufe4/openapi.yaml`, 0.5.0), which this app calls
-    with a service token.
-
-    Changelog: 1.0.0 (week 8) first version. Operation `receivePaidOrder` (named
-    after Storefront's review on #47: Storefront hands over, Accounting creates).
+    Changelog:
+    - 2.0.0 (week 9): invoices live in the shared database. POST /invoices takes only
+      `{ orderId }` and reads the stored order (breaking: 1.0.0 took the whole paid order,
+      no team had used it). Invoice IDs are invoice numbers. New `POST /reset` for tests.
+      Responses carry `checkoutVatMinor`; seller payouts are gone until the shared schema
+      stores commission.
+    - 1.0.0 (week 8): first version, backed by the Accounting service.
 servers:
   - url: http://localhost:3000
     description: The shared Next.js app, local
@@ -33,71 +36,48 @@ security:
   - shopSession: []
 tags:
   - name: invoices
+  - name: system
 paths:
   /api/v1/accounting/invoices:
     post:
       tags: [invoices]
-      operationId: receivePaidOrder
-      summary: Hand a paid order to Accounting, which creates the paid invoice (story steps f, k)
+      operationId: invoiceOrder
+      summary: Create the invoice of one paid order (story steps f, k)
       description: |
-        Everything is checked first; on any error nothing is created. A second call for
-        the same order, or with a payment already booked, answers 409: after a retry,
-        treat it as done and read the invoice.
+        Reads the order, its discount allocations and payments from the shared database
+        and writes Invoice + InvoiceLine in one transaction. Nothing is written on any error.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PaidOrder"
-            example:
-              orderId: cm4x0k2a90000abcd1234efgh
-              customerId: cm4x0k2a90002abcd1234cust
-              currency: EUR
-              lines:
-                - orderLineId: cm4x0k2a90003abcd1234lin1
-                  productName: Merino jumper
-                  variantLabel: M
-                  quantity: 1
-                  unitPriceMinor: 5990
-                  taxRateBasisPoints: 1900
-                  taxMinor: 861
-                  discountMinor: 599
-                  promotionId: PROMO-M1-10
-                - orderLineId: cm4x0k2a90004abcd1234lin2
-                  productName: Paperback cookbook
-                  quantity: 1
-                  unitPriceMinor: 1999
-                  taxRateBasisPoints: 700
-                  taxMinor: 131
-                  sellerId: SEL-1
-                  commissionBasisPoints: 1200
-              shippingMinor: 499
-              shippingMethod: STANDARD
-              totals:
-                taxTotalMinor: 1072
-                grandTotalMinor: 7889
-              payment:
-                paymentId: cm4x0k2a90001abcd1234wxyz
-                status: CONFIRMED
-                amountMinor: 7889
-                provider: card-test
-                providerReference: ch_test_1
-                confirmedAt: "2026-11-30T10:15:00Z"
+              type: object
+              additionalProperties: false
+              required: [orderId]
+              properties:
+                orderId:
+                  {
+                    type: string,
+                    minLength: 1,
+                    maxLength: 64,
+                    examples: [O-123456],
+                  }
       responses:
         "201":
-          description: Invoice created with payment status `paid`.
+          description: Invoice created.
           content:
             application/json:
-              schema:
-                type: object
-                required: [data]
-                properties:
-                  data: { $ref: "#/components/schemas/Invoice" }
+              schema: { $ref: "#/components/schemas/InvoiceEnvelope" }
+        "200":
+          description: The order already had its invoice; it is returned unchanged.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceEnvelope" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
-        "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
     get:
       tags: [invoices]
@@ -106,8 +86,8 @@ paths:
       parameters:
         - name: orderId
           in: query
-          schema: { type: string, pattern: "^(ORD-.+|[a-z][a-z0-9]{23,31})$" }
-          description: The order's invoice; an empty list means the order has none.
+          schema: { type: string, maxLength: 64 }
+          description: The order's invoice; an empty list means the order has none (step l).
         - name: customerId
           in: query
           schema: { type: string, maxLength: 64 }
@@ -116,7 +96,7 @@ paths:
           schema: { $ref: "#/components/schemas/PaymentStatus" }
       responses:
         "200":
-          description: Invoice summaries.
+          description: Invoice summaries, newest first.
           content:
             application/json:
               schema:
@@ -134,27 +114,49 @@ paths:
     get:
       tags: [invoices]
       operationId: getInvoice
-      summary: One invoice with lines, payments and seller payouts
+      summary: One invoice with lines, payments and shipment status
       parameters:
         - name: invoiceId
           in: path
           required: true
+          description: The invoice number.
           schema: { type: string, pattern: "^INV-.+$" }
-          example: INV-cm4x0k2a90000abcd1234efgh
+          example: INV-123456
       responses:
         "200":
           description: The invoice.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceEnvelope" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/accounting/reset:
+    post:
+      tags: [system]
+      operationId: resetAccounting
+      summary: Delete every invoice (test environments only)
+      description: |
+        Exists only with ENABLE_TEST_RESET=true (the same switch as Admin & Identity's reset)
+        and never in production; elsewhere 404. Deletes only Accounting's tables.
+      security: []
+      responses:
+        "200":
+          description: Invoices deleted.
           content:
             application/json:
               schema:
                 type: object
                 required: [data]
                 properties:
-                  data: { $ref: "#/components/schemas/Invoice" }
-        "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
+                  data:
+                    type: object
+                    required: [deletedInvoices]
+                    properties:
+                      deletedInvoices: { type: integer, minimum: 0 }
         "404": { $ref: "#/components/responses/Error" }
-        "422": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
@@ -166,10 +168,10 @@ components:
   responses:
     Error:
       description: |
-        The shared error envelope. Codes: `VALIDATION_ERROR` (422, nothing created),
-        `CONFLICT` (409), `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `FORBIDDEN` (403),
-        `IDENTITY_UNAVAILABLE` or `ACCOUNTING_UNAVAILABLE` (503),
-        `ACCOUNTING_BAD_RESPONSE` (502).
+        The shared error envelope. Codes: `VALIDATION_ERROR` (422), `INVALID_ORDER`,
+        `DISCOUNT_NOT_ALLOCATED`, `TOTAL_MISMATCH` (422, nothing written), `NOT_PAID` (409),
+        `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `FORBIDDEN` (403),
+        `IDENTITY_UNAVAILABLE` or `ACCOUNTING_UNAVAILABLE` (503).
       content:
         application/json:
           schema:
@@ -191,134 +193,50 @@ components:
     PaymentStatus:
       type: string
       enum: [open, paid, refunded]
-    ShipmentStatus:
-      type: string
-      enum: [not_required, awaiting_payment, pending, created, rejected]
-    PaidOrderLine:
-      type: object
-      additionalProperties: false
-      required:
-        [orderLineId, productName, quantity, unitPriceMinor, taxRateBasisPoints]
-      properties:
-        orderLineId:
-          { type: string, maxLength: 64, description: "`OrderLine.id`." }
-        productName: { type: string, maxLength: 150 }
-        variantLabel: { type: string, maxLength: 45 }
-        quantity: { type: integer, minimum: 1, maximum: 999 }
-        unitPriceMinor:
-          { type: integer, minimum: 0, description: One unit, VAT included. }
-        taxRateBasisPoints: { type: integer, enum: [1900, 700] }
-        taxMinor:
-          type: integer
-          minimum: 0
-          description: "`OrderLine.taxMinor`. Optional; must equal Accounting's VAT for the line."
-        discountMinor:
-          type: integer
-          minimum: 0
-          default: 0
-          description: Sum of `OrderDiscountAllocation.amountMinor` for the line, as stored. At most the line amount.
-        promotionId:
-          type: string
-          pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
-          description: Only with a discount above 0.
-        sellerId: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }
-        commissionBasisPoints:
-          type: integer
-          minimum: 0
-          maximum: 10000
-          description: The seller's rate at purchase (1200 = 12 %). Needs `sellerId`.
-    PaidOrder:
-      type: object
-      additionalProperties: false
-      required:
-        [orderId, customerId, currency, lines, shippingMinor, totals, payment]
-      properties:
-        orderId:
-          type: string
-          pattern: "^(ORD-.+|[a-z][a-z0-9]{23,31})$"
-          description: "`Order.id`."
-        customerId:
-          { type: string, maxLength: 64, description: "`Order.customerId`." }
-        currency: { type: string, enum: [EUR] }
-        lines:
-          type: array
-          minItems: 1
-          maxItems: 100
-          items: { $ref: "#/components/schemas/PaidOrderLine" }
-        shippingMinor:
-          {
-            type: integer,
-            minimum: 0,
-            description: "`Order.shippingMinor`, VAT included; 0 = free.",
-          }
-        shippingMethod: { type: string, enum: [STANDARD, EXPRESS] }
-        shippingAddress:
-          type: object
-          additionalProperties: false
-          description: Optional. Accounting then asks Logistics for the shipment.
-          required: [recipientName, street, postalCode, city, country]
-          properties:
-            recipientName: { type: string, maxLength: 100 }
-            street: { type: string, maxLength: 100 }
-            postalCode: { type: string, maxLength: 100 }
-            city: { type: string, maxLength: 100 }
-            country: { type: string, pattern: "^[A-Z]{2}$" }
-        totals:
-          type: object
-          additionalProperties: false
-          required: [taxTotalMinor, grandTotalMinor]
-          description: Must equal the invoice's VAT and total.
-          properties:
-            taxTotalMinor: { type: integer, minimum: 0 }
-            grandTotalMinor: { type: integer, minimum: 0 }
-        payment:
-          type: object
-          additionalProperties: false
-          required: [paymentId, status, amountMinor, provider, confirmedAt]
-          properties:
-            paymentId:
-              type: string
-              pattern: "^(PAY-.+|[a-z][a-z0-9]{23,31})$"
-              description: "`Payment.id`."
-            status: { type: string, enum: [CONFIRMED] }
-            amountMinor:
-              {
-                type: integer,
-                minimum: 1,
-                description: Equals `totals.grandTotalMinor`.,
-              }
-            provider: { type: string, maxLength: 100 }
-            providerReference: { type: string, maxLength: 100 }
-            confirmedAt: { type: string, format: date-time }
     InvoiceLine:
       type: object
       properties:
-        productId:
-          { type: string, description: "`OrderLine.id`, or `shipping`." }
-        description: { type: [string, "null"] }
+        lineNumber: { type: integer }
+        orderLineId:
+          {
+            type: [string, "null"],
+            description: "`OrderLine.id`; null for the shipping line.",
+          }
+        description: { type: string }
         quantity: { type: integer }
         unitPriceMinor: { type: [integer, "null"] }
-        discountMinor: { type: [integer, "null"] }
+        discountMinor: { type: integer }
         netMinor: { type: integer }
-        vatRatePercent: { type: integer, enum: [7, 19] }
+        vatRatePercent: { type: number, examples: [19, 7] }
         vatMinor: { type: integer }
         grossMinor: { type: integer }
-        promotionId: { type: [string, "null"] }
-        sellerId: { type: [string, "null"] }
-        commissionMinor: { type: [integer, "null"] }
     Invoice:
       type: object
       properties:
-        invoiceId: { type: string, examples: [INV-cm4x0k2a90000abcd1234efgh] }
+        invoiceId:
+          {
+            type: string,
+            examples: [INV-123456],
+            description: "`Invoice.number`.",
+          }
         orderId: { type: string }
-        customerId: { type: [string, "null"] }
+        customerId: { type: string }
         currency: { type: string }
-        netTotalMinor: { type: integer, examples: [6817] }
-        vatTotalMinor: { type: integer, examples: [1072] }
-        grossTotalMinor: { type: integer, examples: [7889] }
-        discountTotalMinor: { type: integer, examples: [599] }
+        issuedAt: { type: string, format: date-time }
+        netTotalMinor: { type: integer }
+        vatTotalMinor: { type: integer }
+        grossTotalMinor: { type: integer }
+        discountTotalMinor: { type: integer }
+        checkoutVatMinor:
+          type: integer
+          description: "`Order.taxTotalMinor` as checkout stored it; shown when it differs from the invoice's VAT."
         paymentStatus: { $ref: "#/components/schemas/PaymentStatus" }
-        shipmentStatus: { $ref: "#/components/schemas/ShipmentStatus" }
+        shipmentStatus:
+          {
+            type: [string, "null"],
+            description: Logistics' shipment status,
+            null without a shipment.,
+          }
         shipmentId: { type: [string, "null"] }
         lines:
           type: array
@@ -330,25 +248,21 @@ components:
             properties:
               paymentId: { type: string }
               amountMinor: { type: integer }
-              provider: { type: [string, "null"] }
+              provider: { type: string }
               providerReference: { type: [string, "null"] }
               confirmedAt: { type: [string, "null"] }
-        sellerPayouts:
-          type: array
-          items:
-            type: object
-            properties:
-              sellerId: { type: string }
-              grossMinor: { type: integer }
-              commissionMinor: { type: integer }
-              payoutMinor: { type: integer }
+    InvoiceEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: "#/components/schemas/Invoice" }
     InvoiceSummary:
       type: object
       properties:
         invoiceId: { type: string }
         orderId: { type: string }
-        customerId: { type: [string, "null"] }
+        customerId: { type: string }
         currency: { type: string }
+        issuedAt: { type: string, format: date-time }
         grossTotalMinor: { type: integer }
         paymentStatus: { $ref: "#/components/schemas/PaymentStatus" }
-        shipmentStatus: { $ref: "#/components/schemas/ShipmentStatus" }

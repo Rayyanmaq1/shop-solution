@@ -23,5 +23,5 @@ Link the affected feature README, API contract, or setup guide. If the PR only c
 - [ ] Feature boundaries and server/client separation respected
 - [ ] Authorization and input validation addressed where relevant
 - [ ] Ran `pnpm docs:check` and updated affected docs and tests
-- [ ] Requested review from two people in different groups outside the author's group and included affected owners where needed
+- [ ] Two people approved. They may be on the same team or on different teams
 - [ ] No secrets committed

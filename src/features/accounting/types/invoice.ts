@@ -1,58 +1,50 @@
-// Accounting's invoice as the shared app shows it (camelCase). Built from the Accounting
-// API's answer (snake_case, src/features/accounting/api/stufe4/openapi.yaml 0.5.0).
+// Accounting's invoice as the shared app shows it. Stored in the shared tables Invoice and
+// InvoiceLine; payments and shipment come from the order (Payment, Shipment).
 
 export type PaymentStatus = "open" | "paid" | "refunded";
 
-export type ShipmentStatus =
-  "not_required" | "awaiting_payment" | "pending" | "created" | "rejected";
-
 export type InvoiceLine = {
-  productId: string;
-  description: string | null;
+  lineNumber: number;
+  orderLineId: string | null;
+  description: string;
   quantity: number;
-  /** Unit price incl. VAT (null for a net order). */
+  /** Unit price incl. VAT, from the order line (null for the shipping line). */
   unitPriceMinor: number | null;
-  /** Discount on the whole line incl. VAT (null for a net order). */
-  discountMinor: number | null;
+  /** The line's stored discount incl. VAT (0 if none). */
+  discountMinor: number;
   netMinor: number;
   vatRatePercent: number;
   vatMinor: number;
   grossMinor: number;
-  promotionId: string | null;
-  sellerId: string | null;
-  commissionMinor: number | null;
 };
 
 export type InvoicePayment = {
   paymentId: string;
   amountMinor: number;
-  provider: string | null;
+  provider: string;
   providerReference: string | null;
   confirmedAt: string | null;
 };
 
-export type SellerPayout = {
-  sellerId: string;
-  grossMinor: number;
-  commissionMinor: number;
-  payoutMinor: number;
-};
-
 export type Invoice = {
+  /** The invoice number, e.g. INV-123456 (Invoice.number). */
   invoiceId: string;
   orderId: string;
-  customerId: string | null;
+  customerId: string;
   currency: string;
+  issuedAt: string;
   netTotalMinor: number;
   vatTotalMinor: number;
   grossTotalMinor: number;
   discountTotalMinor: number;
+  /** The VAT checkout stored on the order (Order.taxTotalMinor); differs if checkout rounds differently. */
+  checkoutVatMinor: number;
   paymentStatus: PaymentStatus;
-  shipmentStatus: ShipmentStatus;
+  /** Logistics' shipment status, or null while there is no shipment. */
+  shipmentStatus: string | null;
   shipmentId: string | null;
   lines: InvoiceLine[];
   payments: InvoicePayment[];
-  sellerPayouts: SellerPayout[];
 };
 
 export type InvoiceSummary = Pick<
@@ -61,17 +53,24 @@ export type InvoiceSummary = Pick<
   | "orderId"
   | "customerId"
   | "currency"
+  | "issuedAt"
   | "grossTotalMinor"
   | "paymentStatus"
-  | "shipmentStatus"
 >;
 
-/** Outcome of a call to Accounting; the status is the HTTP status the shared app answers with. */
+/** A paid order that could not be invoiced, with the reason. */
+export type InvoicingProblem = {
+  orderId: string;
+  code: string;
+  message: string;
+};
+
+/** Outcome of an Accounting operation; the status is the HTTP status the routes answer with. */
 export type AccountingResult<T> =
   | { ok: true; data: T }
   | {
       ok: false;
-      status: 404 | 409 | 422 | 502 | 503;
+      status: 404 | 409 | 422 | 503;
       code: string;
       message: string;
       fieldErrors?: Record<string, string[]>;

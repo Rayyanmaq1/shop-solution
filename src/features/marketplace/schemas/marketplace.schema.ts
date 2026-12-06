@@ -11,6 +11,19 @@ export const CATEGORY_SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 // OfferImage.storageKey issued by uploadListingImage: seller ID + 128 random bits.
 export const IMAGE_KEY = /^mkt_[A-Za-z0-9_-]{1,64}_[a-f0-9]{32}$/;
 
+export const MAX_PRODUCT_UPLOADS = 4;
+export const MAX_PRODUCT_UPLOAD_BYTES = 8 * 1024 * 1024;
+const uploadedPhotoSchema = z.strictObject({
+  url: z.url({ protocol: /^https$/ }).max(2048),
+  mediaType: z
+    .string()
+    .regex(/^image\/[a-z0-9.+-]+$/i)
+    .max(100),
+  byteSize: z.number().int().positive().max(MAX_PRODUCT_UPLOAD_BYTES),
+  proof: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type UploadedPhoto = z.infer<typeof uploadedPhotoSchema>;
+
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_PRICE_MINOR = 10_000_000;
 export const MAX_STOCK = 100_000;
@@ -148,6 +161,12 @@ export const MEASUREMENT_FIELDS = [
 export const createOfferSchema = z
   .strictObject({
     ...offerContent,
+    imageKeys: imageList.default([]),
+    uploadedPhotos: z
+      .array(uploadedPhotoSchema)
+      .min(1)
+      .max(MAX_PRODUCT_UPLOADS)
+      .optional(),
     attributes: offerContent.attributes.default({}),
     priceMinor: priceMinor.nullish(),
     stock: stock.nullish(),
@@ -156,6 +175,24 @@ export const createOfferSchema = z
   })
   .superRefine((value, ctx) => {
     checkOptions(value.variations, ctx);
+    if (!value.uploadedPhotos && !value.imageKeys.length)
+      ctx.addIssue({
+        code: "custom",
+        path: ["imageKeys"],
+        message: "Add at least one image.",
+      });
+    if (
+      value.uploadedPhotos &&
+      (value.imageKeys.length ||
+        new Set(value.uploadedPhotos.map((photo) => photo.url)).size !==
+          value.uploadedPhotos.length)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["uploadedPhotos"],
+        message:
+          "Use each uploaded photo once and submit it without legacy product image keys.",
+      });
     if (value.variations.some((v) => v.offerItemId))
       ctx.addIssue({
         code: "custom",

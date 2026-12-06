@@ -28,9 +28,15 @@ export function formatCurrency(amount: number): string {
   return `€${amount.toFixed(2)}`;
 }
 
-/** VAT portion contained in a VAT-inclusive amount. */
+/** VAT portion contained in a VAT-inclusive amount (integer half-up cents). */
 export function includedVat(grossAmount: number): number {
-  return roundMoney(grossAmount * (VAT_RATE / (1 + VAT_RATE)));
+  const grossMinor = Math.round(grossAmount * 100);
+  if (grossMinor <= 0) return 0;
+  const vatBps = Math.round(VAT_RATE * 10_000);
+  const vatMinor = Math.floor(
+    (2 * grossMinor * vatBps + (10_000 + vatBps)) / (2 * (10_000 + vatBps)),
+  );
+  return minorToMajor(vatMinor);
 }
 
 /**

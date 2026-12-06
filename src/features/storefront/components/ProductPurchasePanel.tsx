@@ -112,7 +112,12 @@ export default function ProductPurchasePanel({
 
   const handleAddToCart = () => {
     if (!canAdd) return;
-    addToCart(product.productId, chosenVariation, quantity);
+    addToCart(
+      product.productId,
+      chosenVariation,
+      quantity,
+      product.offerItemId,
+    );
     setToast({
       id: Date.now(),
       kind: "cart",

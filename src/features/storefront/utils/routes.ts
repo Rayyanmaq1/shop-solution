@@ -14,7 +14,8 @@ export const ROUTES = {
   login: "/login",
   register: "/register",
 
-  account: "/account",
+  account: "/account/profile",
+  profile: "/account/profile",
   messages: "/account/support",
   seller: "/seller",
   invoices: "/accounting/invoices",
@@ -49,7 +50,9 @@ export function isProtectedAccountRoute(
 ): pathname is string {
   return Boolean(
     pathname &&
-    (pathname === ROUTES.account || pathname.startsWith("/account/")),
+    (pathname === "/account" ||
+      pathname === ROUTES.account ||
+      pathname.startsWith("/account/")),
   );
 }
 

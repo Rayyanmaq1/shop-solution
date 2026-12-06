@@ -1,5 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { UploadButton } from "@/shared/components/uploadthing";
+import {
+  MAX_PRODUCT_UPLOADS,
+  MAX_PRODUCT_UPLOAD_BYTES,
+} from "../schemas/marketplace.schema";
 import { Button } from "@/shared/components/ui/button";
 import {
   Card,
@@ -156,6 +161,15 @@ export function ProductForm({
   }, [invalidField, error]);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadAttempt, setUploadAttempt] = useState(0);
+
+  function finishUpload() {
+    setUploading(false);
+    setUploadAttempt((attempt) => attempt + 1);
+  }
 
   function chooseCategory(slug: string) {
     setCategory(slug);
@@ -250,6 +264,7 @@ export function ProductForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (busy || uploading) return;
     setStatus(null);
     const invalid = validate();
     if (invalid) return setError(invalid.message, invalid.field ?? null);
@@ -283,7 +298,7 @@ export function ProductForm({
         description: description.trim(),
         categorySlug: category,
         attributes: attributesFrom(details),
-        imageKeys: mainImages.map((item) => item.imageKey!),
+        imageKeys: offer ? mainImages.map((item) => item.imageKey!) : [],
         priceMinor: variationsOn ? null : parsePriceMinor(price),
         stock: variationsOn ? null : parseStock(stock),
         variations: chosen.map(({ label, options, row }) => ({
@@ -301,11 +316,10 @@ export function ProductForm({
       };
       setStatus("Saving …");
       if (!offer) {
-        const result = await api<Offer>(
-          "POST",
-          `/sellers/${sellerId}/offers`,
-          createBody(draft),
-        );
+        const result = await api<Offer>("POST", `/sellers/${sellerId}/offers`, {
+          ...createBody(draft),
+          uploadedPhotos: mainImages.map((item) => item.uploadedPhoto),
+        });
         if (!result.ok) return setError(errorText(result));
         setStatus(null);
         return onSaved({
@@ -412,7 +426,94 @@ export function ProductForm({
             <ImagePicker
               label="Product images"
               error={errorOf("images")}
-              hint="1 to 10 JPG, PNG or WEBP images, up to 5 MB each. The first image is the main image."
+              hint={
+                offer
+                  ? "1 to 10 JPG, PNG or WEBP images, up to 5 MB each. The first image is the main image."
+                  : "Add 1 to 4 images, up to 8 MB each. The first image is the main image."
+              }
+              uploadControl={
+                offer ? undefined : (
+                  <>
+                    {images.length < MAX_PRODUCT_UPLOADS && (
+                      <UploadButton
+                        key={uploadAttempt}
+                        endpoint="image"
+                        disabled={busy}
+                        appearance={{
+                          container: "items-start",
+                          button:
+                            "h-11 w-auto px-4 font-medium data-[state=ready]:bg-primary data-[state=readying]:bg-muted data-[state=readying]:text-muted-foreground data-[state=uploading]:bg-primary data-[state=uploading]:after:bg-primary-hover focus-within:ring-ring",
+                          allowedContent: "hidden",
+                        }}
+                        content={{
+                          button: ({ ready, isUploading }) =>
+                            isUploading
+                              ? "Cancel upload"
+                              : ready
+                                ? "Choose images"
+                                : "Loading upload?",
+                        }}
+                        onBeforeUploadBegin={(files) => {
+                          setUploading(true);
+                          setError(null);
+                          const room = MAX_PRODUCT_UPLOADS - images.length;
+                          const validFiles = files.filter(
+                            (file) =>
+                              file.size > 0 &&
+                              file.size <= MAX_PRODUCT_UPLOAD_BYTES &&
+                              file.type.startsWith("image/"),
+                          );
+                          const selected = validFiles.slice(0, room);
+                          setUploadError(
+                            selected.length < files.length
+                              ? "Some files were skipped. Choose images up to 8 MB each, with up to 4 images total."
+                              : null,
+                          );
+                          return selected;
+                        }}
+                        onUploadProgress={(progress) =>
+                          setUploadStatus(
+                            progress === 100
+                              ? "Finishing upload?"
+                              : `Uploading images? ${progress}%`,
+                          )
+                        }
+                        onClientUploadComplete={(files) => {
+                          setImages((current) => [
+                            ...current,
+                            ...files.map(({ serverData }) => ({
+                              key: itemKey(),
+                              previewUrl: serverData.url,
+                              uploadedPhoto: {
+                                url: serverData.url,
+                                mediaType: serverData.mediaType,
+                                byteSize: serverData.byteSize,
+                                proof: serverData.proof,
+                              },
+                            })),
+                          ]);
+                          setUploadStatus(
+                            files.length
+                              ? `Uploaded ${files.length} ${files.length === 1 ? "image" : "images"}.`
+                              : null,
+                          );
+                          finishUpload();
+                        }}
+                        onUploadError={(error) => {
+                          setUploadError(`Upload failed. ${error.message}`);
+                          setUploadStatus(null);
+                          finishUpload();
+                        }}
+                        onUploadAborted={() => {
+                          setUploadStatus("Upload canceled.");
+                          finishUpload();
+                        }}
+                      />
+                    )}
+                    <Notice error={uploadError} status={uploadStatus} />
+                  </>
+                )
+              }
               images={images}
               onChange={setImages}
             />
@@ -502,7 +603,11 @@ export function ProductForm({
           status={status}
         />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" className="min-h-11" disabled={busy}>
+          <Button
+            type="submit"
+            className="min-h-11"
+            disabled={busy || uploading}
+          >
             {submitLabel}
           </Button>
           {secondaryAction}
@@ -512,7 +617,7 @@ export function ProductForm({
               variant="outline"
               className="min-h-11"
               onClick={onCancel}
-              disabled={busy}
+              disabled={busy || uploading}
             >
               Cancel
             </Button>

@@ -17,6 +17,8 @@ export interface ProductVariation {
 
 export interface Product {
   productId: string;
+  /** Optional canonical Marketplace OfferItem ID for DB cart/order sync */
+  offerItemId?: string;
   name: string;
   sellerName: string;
   category: string;
@@ -43,6 +45,8 @@ export interface Product {
 export interface CartLine {
   lineId: string;
   productId: string;
+  /** Marketplace OfferItem ID when backed by a canonical offer item. */
+  offerItemId?: string;
   /** e.g. "Size: M"; null when the product has no variation */
   variation: string | null;
   quantity: number;

@@ -1,6 +1,8 @@
 allowBuilds:
   "@prisma/engines": true
   esbuild: true
+  # Optional native addon pulled in by UploadThing. The JS fallback is enough.
+  msgpackr-extract: false
   prisma: true
   unrs-resolver: true
   sharp: true

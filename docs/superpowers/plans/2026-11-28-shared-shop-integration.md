@@ -2,7 +2,7 @@
 
 **Goal** — Adopt a single relational model for the classroom shop so all teams share canonical catalog, customer, order, payment, and fulfillment records.
 
-**Design** — [Canonical database and team map](../../commerce/README.md), [application schema](../../../prisma/schema.prisma), and the repo's [architecture](../../architecture.md) and [review policy](../../review-policy.md).
+**Design** — [Canonical database and team map](../../commerce/README.md), [application schema](../../../prisma/schema.prisma), and the repo's [architecture](../../architecture.md) and [contribution guide](../../contribution-guide.md).
 
 ## 1. Agree the business entities and prepare contribution checks
 

@@ -86,7 +86,7 @@ Limitation: the form stays generic, but Better Auth's `/api/auth/sign-up/email` 
 
 - A staff member and a customer use the same kind of account. Staff rights come from roles (`UserRole`); a staff account can also shop as a customer.
 - Show dashboard and back-office links by permission with `checkShopPermission` from `@/features/admin-identity/server`, never by role name.
-- Marketing has no permission names yet; they are added with a migration once agreed.
+- Marketing's permissions are `promotions:read` and `promotions:write` (role `marketing_manager`), agreed on 2026-12-02.
 
 ### Customer provisioning
 
@@ -114,7 +114,7 @@ There is no HTTP lookup of another user's `customerId`; add one (gated by `custo
 
 ### Permission catalogue
 
-Migration `20261129120000_admin_identity_permission_catalog` inserts the first rows below; `20261130120000_accounting_permissions` adds `invoices:read` and `invoices:write` for Accounting; `20261130120000_admin_identity_crm_ticket_permissions` adds `tickets:read`, `tickets:write` and `tickets:reply` for CRM. [`types/shop-permission.ts`](types/shop-permission.ts) lists the same names and a test keeps both in sync. New permissions need a new migration, an entry in that test's migration list, and Admin & Identity review. Names follow `<resource>:<action>`.
+Migration `20261129120000_admin_identity_permission_catalog` inserts the first rows below; `20261130120000_accounting_permissions` adds `invoices:read` and `invoices:write` for Accounting; `20261130120000_admin_identity_crm_ticket_permissions` adds `tickets:read`, `tickets:write` and `tickets:reply` for CRM; `20261202120000_admin_identity_marketing_promotions` adds `promotions:read` and `promotions:write` for Marketing. [`types/shop-permission.ts`](types/shop-permission.ts) lists the same names and a test keeps both in sync. New permissions need a new migration, an entry in that test's migration list, and Admin & Identity review. Names follow `<resource>:<action>`.
 
 | Permissions                                                                             | Owning module of the resource |
 | --------------------------------------------------------------------------------------- | ----------------------------- |
@@ -123,24 +123,26 @@ Migration `20261129120000_admin_identity_permission_catalog` inserts the first r
 | `customers:read`, `customer_notes:write`                                                | CRM                           |
 | `invoices:read`, `invoices:write`                                                       | Accounting                    |
 | `tickets:read`, `tickets:write`, `tickets:reply`                                        | CRM                           |
+| `promotions:read`, `promotions:write`                                                   | Marketing                     |
 
-The tickets themselves (model, pages, APIs) belong to CRM; Admin & Identity adds only the permission names and the grants. CRM checks them with `checkShopPermission` or `GET /api/v1/identity/check`.
+The tickets themselves (model, pages, APIs) belong to CRM; Admin & Identity adds only the permission names and the grants. CRM checks them with `checkShopPermission` or `GET /api/v1/identity/check`. The same holds for Marketing's promotions.
 
-Roles of the first migration and the accounting migration:
+Roles of the first migration, the accounting migration and the marketing migration:
 
-| Role            | Permissions                                                                             |
-| --------------- | --------------------------------------------------------------------------------------- |
-| `admin`         | `users:read`, `roles:read`, `roles:assign`                                              |
-| `auditor`       | `users:read`, `roles:read`                                                              |
-| `moderator`     | `offers:approve`, `offers:block`, `sellers:verify`, `sellers:suspend`, `products:write` |
-| `support_agent` | `customers:read`, `customer_notes:write`                                                |
-| `accountant`    | `invoices:read`, `invoices:write`                                                       |
+| Role                | Permissions                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| `admin`             | `users:read`, `roles:read`, `roles:assign`                                              |
+| `auditor`           | `users:read`, `roles:read`                                                              |
+| `moderator`         | `offers:approve`, `offers:block`, `sellers:verify`, `sellers:suspend`, `products:write` |
+| `support_agent`     | `customers:read`, `customer_notes:write`                                                |
+| `accountant`        | `invoices:read`, `invoices:write`                                                       |
+| `marketing_manager` | `promotions:read`, `promotions:write`                                                   |
 
-Seller access is not a role: it comes from `SellerMember`. Staff roles are granted only through an authorized operation, never at signup. Logistics and Marketing permissions are added once their names are agreed.
+Seller access is not a role: it comes from `SellerMember`. Staff roles are granted only through an authorized operation, never at signup. Logistics permissions are added once their names are agreed.
 
 ### Staff roles per module
 
-Migration `20261130090000_admin_identity_module_staff_roles` adds one role per module, named `<module>_staff`. A role holds only permissions its team has agreed; the others stay empty until the team names its permissions and a new migration adds them. `20261130120000_admin_identity_crm_ticket_permissions` adds the ticket permissions to `crm_staff` (`support_agent` does not get them). `20261130190000_admin_identity_accounting_staff_invoices` gives `accounting_staff` the invoice permissions Accounting agreed for `accountant`.
+Migration `20261130090000_admin_identity_module_staff_roles` adds one role per module, named `<module>_staff`. A role holds only permissions its team has agreed; the others stay empty until the team names its permissions and a new migration adds them. `20261130120000_admin_identity_crm_ticket_permissions` adds the ticket permissions to `crm_staff` (`support_agent` does not get them). `20261130190000_admin_identity_accounting_staff_invoices` gives `accounting_staff` the invoice permissions Accounting agreed for `accountant`. `20261202120000_admin_identity_marketing_promotions` gives `marketing_staff` the promotion permissions Marketing agreed for `marketing_manager`.
 
 | Role                           | Permissions                                                                                    |
 | ------------------------------ | ---------------------------------------------------------------------------------------------- |
@@ -151,7 +153,7 @@ Migration `20261130090000_admin_identity_module_staff_roles` adds one role per m
 | `search_recommendations_staff` | open: names not agreed yet                                                                     |
 | `logistics_staff`              | open: names not agreed yet (proposed: `logistics:shipments:read`, `logistics:shipments:write`) |
 | `accounting_staff`             | `invoices:read`, `invoices:write`                                                              |
-| `marketing_staff`              | open: names not agreed yet                                                                     |
+| `marketing_staff`              | `promotions:read`, `promotions:write`                                                          |
 
 `products:write` stays with `moderator` until the class names the catalog owner. Open question for CRM: whether tickets replace `customer_notes:write`; it stays until CRM answers.
 

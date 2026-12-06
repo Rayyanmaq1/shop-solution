@@ -4,14 +4,15 @@ Start with the [repository README](../README.md) to run the app locally. Each te
 
 ## Find a guide
 
-| Task                                | Guide                                                                                       |
-| ----------------------------------- | ------------------------------------------------------------------------------------------- |
-| Open or review a PR                 | [Contribution guide](contribution-guide.md) · [Cross-group review policy](review-policy.md) |
-| Organize or extend a feature        | [Feature guide](feature-guide.md) · [Coding conventions](coding-conventions.md)             |
-| Define a cross-team interface       | [Architecture](architecture.md) · [Technology and API conventions](tech-stack.md)           |
-| Change shared data                  | [Shop data model](commerce/README.md) · [Prisma rules](../prisma/README.md)                 |
-| Change a screen or shared component | [Design system](../DESIGN.md) · [Frontend conventions](constitution.md)                     |
-| Check project status                | [Class decisions](class-review.md) · [Verification notes](verification.md)                  |
+| Task                                | Guide                                                                             |
+| ----------------------------------- | --------------------------------------------------------------------------------- |
+| Open or review a PR                 | [Contribution guide](contribution-guide.md)                                       |
+| Upload a file                       | [Uploads](uploads.md)                                                             |
+| Organize or extend a feature        | [Feature guide](feature-guide.md) · [Coding conventions](coding-conventions.md)   |
+| Define a cross-team interface       | [Architecture](architecture.md) · [Technology and API conventions](tech-stack.md) |
+| Change shared data                  | [Shop data model](commerce/README.md) · [Prisma rules](../prisma/README.md)       |
+| Change a screen or shared component | [Design system](../DESIGN.md) · [Frontend conventions](constitution.md)           |
+| Check project status                | [Class decisions](class-review.md) · [Verification notes](verification.md)        |
 
 ## Where teams put their docs
 
