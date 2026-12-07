@@ -100,6 +100,7 @@ export const sellerAccountExample: SellerAccount = {
   ...registerSellerExample,
   status: "pending",
   statusReason: null,
+  commissionBasisPoints: 1000,
 };
 
 export const createOfferExample: Partial<CreateOfferInput> = {
