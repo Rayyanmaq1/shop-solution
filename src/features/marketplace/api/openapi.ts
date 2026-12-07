@@ -17,7 +17,7 @@ import {
 // The committed api/openapi.yaml is this document; tests/contract.test.ts checks it.
 // Regenerate: node --import tsx scripts/export-marketplace-contract.ts
 
-export const MARKETPLACE_API_VERSION = "3.0.0";
+export const MARKETPLACE_API_VERSION = "3.1.0";
 
 type Schema = Record<string, unknown>;
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -89,6 +89,13 @@ const schemas: Record<string, unknown> = {
         statusReason: nullable(
           str({ description: "Why the registration was rejected." }),
         ),
+        commissionBasisPoints: int({
+          minimum: 0,
+          maximum: 10000,
+          description:
+            "Commission rate in basis points (`1200` = 12 %). Checkout sends it with the order line; Accounting calculates the commission (amount paid x rate / 10000, rounded half up). Marketplace only stores it.",
+          examples: [1000],
+        }),
       }),
     ],
   },

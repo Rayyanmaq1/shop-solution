@@ -6,7 +6,9 @@
  * The cart lives in localStorage so it survives page navigation and reloads,
  * and is shared by the header badge, product page, cart and checkout.
  * Only product ids, variations and quantities are stored; names and prices
- * are always read from the product catalogue.
+ * are read from the mock catalogue. Marketplace catalog products are not in it,
+ * so their lines also keep a display snapshot (name, seller, price, image) taken
+ * when they were added; checkout re-reads the real price on the server.
  * Replace the read/write functions with the Cart API once it is connected;
  * keep the hook and action names.
  */
@@ -17,12 +19,19 @@ import {
   CheckoutCartItem,
   VariantPair,
 } from "@/features/storefront/types/checkout";
-import { CartLine } from "@/features/storefront/types/product";
+import {
+  CartLine,
+  CartLineSnapshot,
+} from "@/features/storefront/types/product";
 import {
   DiscountResult,
   evaluateDiscountCode,
 } from "@/features/storefront/utils/mock-api";
 import { includedVat, roundMoney } from "@/features/storefront/utils/pricing";
+import {
+  restoredCartLine,
+  type ServerCartItemDisplay,
+} from "@/features/storefront/utils/catalog-product";
 
 export const MAX_QUANTITY = 99;
 const MAX_SERVER_SYNC_ITEMS = 100;
@@ -60,6 +69,8 @@ interface ServerCartItem {
   offerItemId: string;
   productId: string;
   quantity: number;
+  /** Name, seller, price, options and image from the catalog (display only) */
+  display?: ServerCartItemDisplay;
 }
 
 interface ServerCartResponse {
@@ -74,6 +85,30 @@ interface ServerCartResponse {
 function clampQuantity(quantity: number): number {
   if (!Number.isFinite(quantity)) return 1;
   return Math.min(MAX_QUANTITY, Math.max(1, Math.floor(quantity)));
+}
+
+/** A stored snapshot, or undefined when it is missing or malformed. */
+function parseSnapshot(value: unknown): CartLineSnapshot | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const s = value as Record<string, unknown>;
+  if (
+    typeof s.name !== "string" ||
+    typeof s.sellerName !== "string" ||
+    typeof s.category !== "string" ||
+    typeof s.price !== "number" ||
+    !Number.isFinite(s.price) ||
+    s.price < 0 ||
+    (s.image !== null && typeof s.image !== "string")
+  ) {
+    return undefined;
+  }
+  return {
+    name: s.name,
+    sellerName: s.sellerName,
+    category: s.category,
+    price: s.price,
+    image: s.image as string | null,
+  };
 }
 
 function parseState(raw: string | null): CartState {
@@ -97,6 +132,9 @@ function parseState(raw: string | null): CartState {
             variation:
               typeof line.variation === "string" ? line.variation : null,
             quantity: clampQuantity(Number(line.quantity)),
+            ...(parseSnapshot(line.snapshot)
+              ? { snapshot: parseSnapshot(line.snapshot) }
+              : {}),
           }))
       : [];
     return {
@@ -246,22 +284,37 @@ export async function syncCartSession(userId: string | null): Promise<void> {
         (line) => line.offerItemId === serverItem.offerItemId,
       );
       const serverQty = clampQuantity(serverItem.quantity);
+      // Lines restored from the server have no browser snapshot: build it from
+      // the catalog data the server sends, so the cart can show them.
+      const restored = serverItem.display
+        ? restoredCartLine(serverItem.display)
+        : null;
       if (existingIndex === -1) {
-        const nullVariationId = `${serverItem.productId}::`;
-        const hasNullVariationLine = mergedLines.some(
-          (line) => line.lineId === nullVariationId,
-        );
+        const variation = restored?.variation ?? null;
+        const preferredId = `${serverItem.productId}::${variation ?? ""}`;
+        const idTaken = mergedLines.some((line) => line.lineId === preferredId);
         mergedLines.push({
-          lineId: hasNullVariationLine
+          lineId: idTaken
             ? `${serverItem.productId}::${serverItem.offerItemId}`
-            : nullVariationId,
+            : preferredId,
           productId: serverItem.productId,
           offerItemId: serverItem.offerItemId,
-          variation: null,
+          variation,
           quantity: serverQty,
+          ...(restored ? { snapshot: restored.snapshot } : {}),
         });
         changedFromServer = true;
-      } else if (
+        continue;
+      }
+      if (restored && !mergedLines[existingIndex].snapshot) {
+        mergedLines[existingIndex] = {
+          ...mergedLines[existingIndex],
+          variation: mergedLines[existingIndex].variation ?? restored.variation,
+          snapshot: restored.snapshot,
+        };
+        changedFromServer = true;
+      }
+      if (
         !editedOfferItemIdsDuringSync.has(serverItem.offerItemId) &&
         mergedLines[existingIndex].quantity !== serverQty
       ) {
@@ -309,6 +362,7 @@ export function addToCart(
   variation: string | null,
   quantity: number,
   offerItemId?: string,
+  snapshot?: CartLineSnapshot,
 ): void {
   const state = readState();
   const lineId = `${productId}::${variation ?? ""}`;
@@ -327,6 +381,7 @@ export function addToCart(
           ? {
               ...line,
               ...(offerItemId ? { offerItemId } : {}),
+              ...(snapshot ? { snapshot } : {}),
               quantity: clampQuantity(line.quantity + quantity),
             }
           : line,
@@ -339,6 +394,7 @@ export function addToCart(
           ...(offerItemId ? { offerItemId } : {}),
           variation,
           quantity: clampQuantity(quantity),
+          ...(snapshot ? { snapshot } : {}),
         },
       ];
   writeState({ ...state, lines }, true);
@@ -444,22 +500,33 @@ export function parseVariationPairs(variation?: string | null): VariantPair[] {
 export function summariseCart(state: CartState, shippingCost = 0): CartSummary {
   const items: CheckoutCartItem[] = [];
   for (const line of state.lines) {
-    const product = getProductById(line.productId);
-    if (!product) continue; // product no longer in the catalogue
+    const mock = getProductById(line.productId);
+    // Mock products are read from the mock catalogue; catalog products from
+    // the snapshot saved when they were added.
+    const shown = mock
+      ? {
+          name: mock.name,
+          sellerName: mock.sellerName,
+          category: mock.category,
+          price: mock.price,
+          image: mock.images[0] ?? null,
+        }
+      : line.snapshot;
+    if (!shown) continue; // unknown product without a snapshot
     const variants = parseVariationPairs(line.variation);
     items.push({
       itemId: line.lineId,
-      productId: product.productId,
+      productId: line.productId,
       ...(line.offerItemId ? { offerItemId: line.offerItemId } : {}),
-      categoryId: product.category,
-      productName: product.name,
-      sellerName: product.sellerName,
-      thumbnailUrl: product.images[0],
+      categoryId: shown.category,
+      productName: shown.name,
+      sellerName: shown.sellerName,
+      thumbnailUrl: shown.image ?? "",
       variation: line.variation,
       variants: variants.length > 0 ? variants : null,
-      unitPrice: product.price,
+      unitPrice: shown.price,
       quantity: line.quantity,
-      lineTotal: roundMoney(product.price * line.quantity),
+      lineTotal: roundMoney(shown.price * line.quantity),
     });
   }
 

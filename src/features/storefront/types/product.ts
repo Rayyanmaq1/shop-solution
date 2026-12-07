@@ -39,6 +39,45 @@ export interface Product {
    */
   variations?: ProductVariation[];
   inStock: boolean;
+  /**
+   * Set when the product comes from the Marketplace catalog (not the mock
+   * catalogue): the offer shown on the page and its sellable items. The item
+   * matching the chosen variations is what goes into the cart.
+   */
+  catalog?: CatalogOffer;
+}
+
+/** The Marketplace offer a catalog product page sells (`Offer`). */
+export interface CatalogOffer {
+  offerId: string;
+  sellerId: string;
+  items: CatalogItem[];
+}
+
+/** One sellable Marketplace item (`OfferItem`): one variant of the offer. */
+export interface CatalogItem {
+  offerItemId: string;
+  /** The variant's options, e.g. { Size: "M", Color: "Blue" }; empty without variations */
+  options: Record<string, string>;
+  /** Unit price in EUR, VAT included */
+  price: number;
+  /** Units customers can still buy (`onHand − held`) */
+  available: number;
+  /** The item's own photo, if it has one */
+  image: string | null;
+}
+
+/**
+ * What a cart line shows for a catalog product, saved when it is added.
+ * Display only: checkout re-reads the price from the catalog on the server.
+ */
+export interface CartLineSnapshot {
+  name: string;
+  sellerName: string;
+  category: string;
+  /** Unit price in EUR at the time it was added, VAT included */
+  price: number;
+  image: string | null;
 }
 
 /** One stored cart row: a product × variation with a quantity. */
@@ -50,4 +89,6 @@ export interface CartLine {
   /** e.g. "Size: M"; null when the product has no variation */
   variation: string | null;
   quantity: number;
+  /** Display data for catalog products, which are not in the mock catalogue */
+  snapshot?: CartLineSnapshot;
 }

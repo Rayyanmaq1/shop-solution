@@ -21,6 +21,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { isUnoptimizedImage } from "@/features/storefront/utils/image-src";
 import DiscountCodeBox from "@/features/storefront/components/DiscountCodeBox";
 import {
   mockDefaultShippingAddress,
@@ -763,13 +764,16 @@ function OrderItems({ items }: { items: CheckoutCartItem[] }) {
               border: "1px solid var(--color-frame)",
             }}
           >
-            <Image
-              src={item.thumbnailUrl}
-              alt=""
-              fill
-              sizes="56px"
-              className="object-cover"
-            />
+            {item.thumbnailUrl && (
+              <Image
+                src={item.thumbnailUrl}
+                alt=""
+                fill
+                sizes="56px"
+                className="object-cover"
+                unoptimized={isUnoptimizedImage(item.thumbnailUrl)}
+              />
+            )}
           </div>
           <div className="flex-1 text-left" style={{ minWidth: 0 }}>
             <p

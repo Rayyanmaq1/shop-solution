@@ -3,8 +3,11 @@
  *
  * Route: /products/[productId]
  *
- * Data source: mock catalogue in src/data/products
- * (stand-in for Marketplace → GET /products/{productId}).
+ * Data sources: the mock catalogue in src/data/products, then the Marketplace
+ * catalog (`getProduct` from @/features/marketplace/server, contract 3.0.0) via
+ * `getCatalogProduct`. For a catalog product the variation choices pick one
+ * Marketplace offer item (price, stock, offerItemId); see utils/catalog-product.
+ * Rendered on every request so catalog prices and stock are current.
  * The interactive parts (image gallery + viewer, variations, quantity,
  * add to cart, wishlist, sticky bar, share menu) are client components;
  * everything else renders on the server. ProductSelectionProvider shares the
@@ -34,43 +37,26 @@ import ProductDeliveryInfo from "@/features/storefront/components/ProductDeliver
 import ProductInfoSections from "@/features/storefront/components/ProductInfoSections";
 import { ProductSelectionProvider } from "@/features/storefront/components/ProductSelectionContext";
 import ShareButton from "@/features/storefront/components/ShareButton";
-import { getProduct as getCatalogProduct } from "@/features/marketplace/server";
+import { getCatalogProduct } from "@/features/storefront/server";
 import {
   mockProducts,
   getProductById,
 } from "@/features/storefront/data/products";
 import type { Product } from "@/features/storefront/types/product";
 import { formatCurrency } from "@/features/storefront/utils/pricing";
+import { hasPriceRange } from "@/features/storefront/utils/catalog-product";
 import { ROUTES, categoryUrl } from "@/features/storefront/utils/routes";
+
+// Catalog prices and stock change; without this the page would be cached
+// indefinitely after its first render (Next.js 16, no Cache Components).
+export const revalidate = 0;
 
 export function generateStaticParams() {
   return mockProducts.map((product) => ({ productId: product.productId }));
 }
 
 async function loadProduct(productId: string): Promise<Product | null> {
-  const mock = getProductById(productId);
-  if (mock) return mock;
-  try {
-    const catalog = await getCatalogProduct(productId);
-    const offer = catalog.offers[0];
-    if (!offer) return null;
-    return {
-      productId: catalog.productId,
-      name: catalog.name,
-      sellerName: offer.sellerDisplayName,
-      category: catalog.categorySlug,
-      price: offer.priceMinor / 100,
-      images: offer.images.map((image) => image.imageUrl),
-      summary: catalog.description,
-      description: catalog.description,
-      details: Object.entries(catalog.attributes).map(
-        ([name, value]) => `${name}: ${value}`,
-      ),
-      inStock: offer.availability === "in_stock",
-    };
-  } catch {
-    return null;
-  }
+  return getProductById(productId) ?? (await getCatalogProduct(productId));
 }
 
 // ---------------------------------------------------------------------------
@@ -179,6 +165,9 @@ export default async function ProductDetailPage(props: {
                     style={{ color: "var(--color-primary)" }}
                   >
                     <span className="sr-only">Unit price: </span>
+                    {hasPriceRange(product) && (
+                      <span className="text-base font-semibold">From </span>
+                    )}
                     {formatCurrency(product.price)}
                   </span>
                   {product.originalPrice && discountPercent !== null && (
