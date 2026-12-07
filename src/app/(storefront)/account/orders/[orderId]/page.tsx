@@ -33,7 +33,11 @@ export default async function StorefrontOrderDetailPage({
   return (
     <AccountOrdersShell isSectionRoot={false}>
       {result.kind === "ok" ? (
-        <CustomerOrderDetail order={result.order} invoice={result.invoice} />
+        <CustomerOrderDetail
+          order={result.order}
+          invoice={result.invoice}
+          delivery={result.delivery}
+        />
       ) : (
         <div className="storefront-orders">
           <h1 className="storefront-orders__title">Order details</h1>

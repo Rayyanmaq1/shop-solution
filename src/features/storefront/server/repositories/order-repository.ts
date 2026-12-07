@@ -1,6 +1,11 @@
 import "server-only";
 import { randomInt, randomUUID } from "node:crypto";
+import {
+  SHIPPING_METHODS,
+  ensureShippingMethod,
+} from "@/features/logistics/server";
 import { validateDiscount } from "@/features/marketing/server";
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/server/db";
 import type { PlaceOrderInput } from "../../schemas/order.schema";
 
@@ -19,33 +24,43 @@ export interface PersistedOrderResult {
   placedAt: string;
 }
 
-export interface UnpersistedOrderResult {
-  persisted: false;
-  reason: "no_catalog_items";
-}
-
-const SHIPPING_METHOD_DEFAULTS = {
-  STANDARD: {
-    id: "STANDARD",
-    carrierCode: "DHL",
-    name: "Standard Parcel Delivery",
-    minDeliveryDays: 3,
-    maxDeliveryDays: 5,
-    priceMinor: 399,
-    currency: "EUR",
-  },
-  EXPRESS: {
-    id: "EXPRESS",
-    carrierCode: "UPS",
-    name: "Express Priority",
-    minDeliveryDays: 1,
-    maxDeliveryDays: 2,
-    priceMinor: 899,
-    currency: "EUR",
-  },
-} as const;
+export type UnpersistedOrderResult =
+  | {
+      persisted: false;
+      /** No catalog items at all (only mock products): checkout shows its preview. */
+      reason: "no_catalog_items";
+    }
+  | {
+      persisted: false;
+      /**
+       * Catalog items the cart refers to are no longer sold (unknown or
+       * deactivated offer items). Nothing is written: saving the order without
+       * them would charge for a different order than the customer reviewed.
+       */
+      reason: "items_unavailable";
+      unavailableOfferItemIds: string[];
+      /**
+       * Products in the cart that are not catalog items at all (sample/mock
+       * products next to catalog items): they cannot be saved with the order.
+       */
+      unavailableProductIds: string[];
+    };
 
 const VAT_BASIS_POINTS = 1900;
+
+/**
+ * An offer item customers can buy: active, and its offer, shop and product
+ * active too: Marketplace's public-offer rule (contract 3.0.0), so a blocked
+ * or removed offer, a suspended shop or an archived product cannot be ordered.
+ */
+export const sellableOfferItem = {
+  active: true,
+  offer: {
+    status: "ACTIVE",
+    seller: { status: "ACTIVE" },
+    product: { status: "ACTIVE" },
+  },
+} as const satisfies Prisma.OfferItemWhereInput;
 
 /** Integer half-up VAT contained in a VAT-inclusive amount (matches Accounting). */
 function includedVatMinor(
@@ -161,10 +176,20 @@ export async function createPersistedCustomerOrder(
     return { persisted: false, reason: "no_catalog_items" };
   }
 
+  // Sample products next to catalog items cannot be part of a saved order;
+  // dropping them silently would confirm a different order than the customer saw.
+  const unavailableProductIds = Array.from(
+    new Set(
+      input.items
+        .filter((item) => !item.offerItemId)
+        .map((item) => item.productId),
+    ),
+  );
+
   const offerItems = await db.offerItem.findMany({
     where: {
       id: { in: requestedOfferItemIds },
-      active: true,
+      ...sellableOfferItem,
     },
     include: {
       productVariant: {
@@ -189,6 +214,17 @@ export async function createPersistedCustomerOrder(
   });
 
   const offerItemMap = new Map(offerItems.map((item) => [item.id, item]));
+  const unavailableOfferItemIds = requestedOfferItemIds.filter(
+    (id) => !offerItemMap.has(id),
+  );
+  if (unavailableOfferItemIds.length > 0 || unavailableProductIds.length > 0) {
+    return {
+      persisted: false,
+      reason: "items_unavailable",
+      unavailableOfferItemIds,
+      unavailableProductIds,
+    };
+  }
   const quantityByOfferItem = new Map<string, number>();
 
   for (const item of input.items) {
@@ -206,7 +242,15 @@ export async function createPersistedCustomerOrder(
     return { persisted: false, reason: "no_catalog_items" };
   }
 
-  const methodDefaults = SHIPPING_METHOD_DEFAULTS[input.shippingMethodCode];
+  const shippingOption = SHIPPING_METHODS.find(
+    (option) => option.code === input.shippingMethodCode,
+  );
+  if (!shippingOption) {
+    throw new Error(
+      `Shipping method ${input.shippingMethodCode} is not available`,
+    );
+  }
+
   const lineInputs = Array.from(quantityByOfferItem.entries()).map(
     ([offerItemId, quantity]) => {
       const offerItem = offerItemMap.get(offerItemId)!;
@@ -240,7 +284,7 @@ export async function createPersistedCustomerOrder(
   const discountValidation = await validateDiscount({
     ...(normalizedCode ? { code: normalizedCode } : {}),
     customerId,
-    currency: methodDefaults.currency,
+    currency: shippingOption.price.currency,
     items: lineInputs.map((line) => ({
       productId: line.productId,
       categoryId: line.categoryId,
@@ -275,11 +319,10 @@ export async function createPersistedCustomerOrder(
   });
 
   return db.$transaction(async (tx) => {
-    const shippingMethod = await tx.shippingMethod.upsert({
-      where: { id: methodDefaults.id },
-      update: {},
-      create: methodDefaults,
-    });
+    const shippingMethod = await ensureShippingMethod(
+      tx,
+      input.shippingMethodCode,
+    );
 
     const existingCart = await tx.cart.findFirst({
       where: {

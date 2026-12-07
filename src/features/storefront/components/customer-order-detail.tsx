@@ -17,6 +17,7 @@ import type {
   CustomerOrderPayment,
   CustomerPaymentState,
 } from "../types/customer-order";
+import type { OrderDelivery } from "../types/order-delivery";
 import {
   displayVariantLabel,
   formatCountry,
@@ -32,6 +33,7 @@ import {
   summarizeDiscounts,
 } from "../utils/order-display";
 import { ROUTES } from "../utils/routes";
+import { OrderShipmentStatus } from "./order-shipment-status";
 import { OrderStatusBadge } from "./order-status-badge";
 import { OrderThumbnail } from "./order-thumbnail";
 
@@ -164,9 +166,11 @@ function PaymentRecord({
 export function CustomerOrderDetail({
   order,
   invoice,
+  delivery,
 }: {
   order: CustomerOrderDetailData;
   invoice: CustomerOrderInvoice;
+  delivery: OrderDelivery;
 }) {
   const money = (minor: number) => formatMinor(minor, order.currency);
   const primaryPayment = selectPrimaryPayment(order.payments);
@@ -368,6 +372,10 @@ export function CustomerOrderDetail({
                 )}
               </p>
             </div>
+            <OrderShipmentStatus
+              delivery={delivery}
+              paymentStatus={primaryPayment?.status ?? null}
+            />
           </div>
         </Card>
 

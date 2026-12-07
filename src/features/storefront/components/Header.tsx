@@ -258,7 +258,13 @@ function AccountDropdown() {
   const [workspaceState, setWorkspaceState] = useState<{
     userId: string;
     links: Array<{
-      id: "invoices" | "promotions" | "customers" | "shipments" | "staff";
+      id:
+        | "invoices"
+        | "promotions"
+        | "customers"
+        | "shipments"
+        | "staff"
+        | "seller";
       href: string;
       label: string;
     }>;
@@ -283,7 +289,8 @@ function AccountDropdown() {
                     | "promotions"
                     | "customers"
                     | "shipments"
-                    | "staff";
+                    | "staff"
+                    | "seller";
                   href: string;
                   label: string;
                 }>;
@@ -340,14 +347,23 @@ function AccountDropdown() {
 
   const close = () => setIsOpen(false);
 
+  const hasSellerDashboard = workspaceLinks.some((w) => w.id === "seller");
   const shopLinks = [
     { href: ROUTES.account, label: "My account", icon: ICONS.account },
     { href: ROUTES.orders, label: "Orders", icon: ORDERS_ICON_PATHS },
     { href: ROUTES.messages, label: "Support", icon: ICONS.message },
-    { href: ROUTES.seller, label: "Become a seller", icon: ICONS.dashboard },
+    ...(hasSellerDashboard
+      ? []
+      : [
+          {
+            href: ROUTES.seller,
+            label: "Become a seller",
+            icon: ICONS.dashboard,
+          },
+        ]),
   ];
   const workspaceIcons: Record<
-    "invoices" | "promotions" | "customers" | "shipments" | "staff",
+    "invoices" | "promotions" | "customers" | "shipments" | "staff" | "seller",
     string | string[]
   > = {
     invoices: ICONS.orders,
@@ -355,6 +371,7 @@ function AccountDropdown() {
     customers: ICONS.profile,
     shipments: ICONS.orders,
     staff: ICONS.account,
+    seller: ICONS.dashboard,
   };
 
   return (

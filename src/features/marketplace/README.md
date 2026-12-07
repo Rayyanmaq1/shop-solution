@@ -158,11 +158,12 @@ Code layout follows the [feature guide](../../../docs/feature-guide.md):
 
 Each is in one place, so it can be swapped without touching callers.
 
-| Topic         | Today                                                                      | Replace when                                                                                 |
-| ------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Session       | `server/access.ts` calls `@/server/auth` directly                          | Follow-up: `readShopActor` is available now                                                  |
-| Moderators    | E-mails in `MARKETPLACE_MODERATOR_EMAILS` (`permissionsFor`)               | Follow-up: `checkShopPermission` with `sellers:verify` and `offers:approve` is available now |
-| Image storage | Local disk (`server/repositories/image-store.ts`, `MARKETPLACE_IMAGE_DIR`) | Marketplace moves to UploadThing ([docs/uploads.md](../../../docs/uploads.md))               |
+| Topic         | Today                                                                                                           | Replace when                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Session       | `server/access.ts` calls `@/server/auth` directly                                                               | Follow-up: `readShopActor` is available now                                                  |
+| Moderators    | E-mails in `MARKETPLACE_MODERATOR_EMAILS` (`permissionsFor`)                                                    | Follow-up: `checkShopPermission` with `sellers:verify` and `offers:approve` is available now |
+| Login UI      | A sign-in and sign-up card on `/seller` using Admin & Identity's `authClient` (`components/seller-sign-in.tsx`) | Follow-up: the shared `/login` page is available now                                         |
+| Image storage | Local disk (`server/repositories/image-store.ts`, `MARKETPLACE_IMAGE_DIR`)                                      | The class picks object storage                                                               |
 
 ### Open decisions
 

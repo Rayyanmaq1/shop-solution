@@ -70,6 +70,21 @@ export async function placeOrderHandler(
     return mapOrderServiceError(result);
   }
 
+  if (!result.order.persisted && result.order.reason === "items_unavailable") {
+    return NextResponse.json(
+      {
+        error: {
+          code: "ITEMS_UNAVAILABLE",
+          message:
+            "Some items in your cart are no longer available or cannot be ordered. Nothing was ordered.",
+          unavailableOfferItemIds: result.order.unavailableOfferItemIds,
+          unavailableProductIds: result.order.unavailableProductIds,
+        },
+      },
+      { status: 409, headers: NO_STORE_HEADERS },
+    );
+  }
+
   const status = result.order.persisted ? 201 : 200;
   return NextResponse.json(
     { data: result.order },

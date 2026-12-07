@@ -5,10 +5,12 @@ import {
   checkShopPermission,
   readShopActor,
 } from "@/features/admin-identity/server";
+import { getMyShop, readActor } from "@/features/marketplace/server";
 import { ROUTES } from "../../utils/routes";
 
 export interface WorkspaceLinkItem {
-  id: "invoices" | "promotions" | "customers" | "shipments" | "staff";
+  id:
+    "invoices" | "promotions" | "customers" | "shipments" | "staff" | "seller";
   href: string;
   label: string;
 }
@@ -29,6 +31,17 @@ async function hasPermission(
   return result.kind === "allowed";
 }
 
+async function hasSellerShop(headers: Headers): Promise<boolean> {
+  try {
+    const actor = await readActor(headers);
+    if (!actor) return false;
+    const { seller } = await getMyShop(actor);
+    return Boolean(seller);
+  } catch {
+    return false;
+  }
+}
+
 export async function getWorkspacesHandler(
   request: Request,
 ): Promise<NextResponse> {
@@ -40,14 +53,21 @@ export async function getWorkspacesHandler(
     );
   }
 
-  const [isAdmin, canInvoices, canCustomers, canTickets, canMarketing] =
-    await Promise.all([
-      hasPermission(request.headers, "users:read"),
-      hasPermission(request.headers, "invoices:read"),
-      hasPermission(request.headers, "customers:read"),
-      hasPermission(request.headers, "tickets:read"),
-      hasPermission(request.headers, "promotions:read"),
-    ]);
+  const [
+    isAdmin,
+    canInvoices,
+    canCustomers,
+    canTickets,
+    canMarketing,
+    isSeller,
+  ] = await Promise.all([
+    hasPermission(request.headers, "users:read"),
+    hasPermission(request.headers, "invoices:read"),
+    hasPermission(request.headers, "customers:read"),
+    hasPermission(request.headers, "tickets:read"),
+    hasPermission(request.headers, "promotions:read"),
+    hasSellerShop(request.headers),
+  ]);
 
   if (isAdmin) {
     return NextResponse.json(
@@ -57,6 +77,13 @@ export async function getWorkspacesHandler(
   }
 
   const workspaces: WorkspaceLinkItem[] = [];
+  if (isSeller) {
+    workspaces.push({
+      id: "seller",
+      href: ROUTES.seller,
+      label: "Seller Dashboard",
+    });
+  }
   if (canInvoices) {
     workspaces.push({
       id: "invoices",

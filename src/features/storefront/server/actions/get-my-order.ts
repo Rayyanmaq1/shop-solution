@@ -7,11 +7,18 @@ import type {
   CustomerOrderDetail,
   CustomerOrderInvoice,
 } from "../../types/customer-order";
+import type { OrderDelivery } from "../../types/order-delivery";
 import { sumMinor } from "../../utils/order-display";
+import { getOrderDelivery } from "./get-order-delivery";
 import { getOrderThumbnails } from "./get-order-thumbnails";
 
 export type CustomerOrderDetailResult =
-  | { kind: "ok"; order: CustomerOrderDetail; invoice: CustomerOrderInvoice }
+  | {
+      kind: "ok";
+      order: CustomerOrderDetail;
+      invoice: CustomerOrderInvoice;
+      delivery: OrderDelivery;
+    }
   | { kind: "not_found" }
   | { kind: "unauthenticated" }
   | { kind: "unavailable" };
@@ -155,7 +162,10 @@ export async function getMyOrder(
   }
   if (!row) return { kind: "not_found" };
 
-  const [thumbnails, invoice] = await Promise.all([
+  // Logistics ships an order only after Accounting confirmed its payment
+  // (#72), so it is asked only then, and only after the ownership check.
+  const paid = row.payments.some((payment) => payment.status === "CONFIRMED");
+  const [thumbnails, invoice, delivery] = await Promise.all([
     getOrderThumbnails(
       row.lines.map((line) => ({
         offerId: line.offerItem.offerId,
@@ -163,6 +173,9 @@ export async function getMyOrder(
       })),
     ),
     readInvoice(customerId, row.id),
+    paid
+      ? getOrderDelivery(row.id)
+      : Promise.resolve<OrderDelivery>({ state: "not_requested" }),
   ]);
 
   const order: CustomerOrderDetail = {
@@ -206,5 +219,5 @@ export async function getMyOrder(
       })),
     })),
   };
-  return { kind: "ok", order, invoice };
+  return { kind: "ok", order, invoice, delivery };
 }

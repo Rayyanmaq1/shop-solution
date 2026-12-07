@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   findFirst: vi.fn(),
   getInvoiceForOrder: vi.fn(),
   getOrderThumbnails: vi.fn(),
+  getOrderDelivery: vi.fn(),
 }));
 
 vi.mock("@/features/admin-identity/server", () => ({
@@ -18,6 +19,9 @@ vi.mock("@/server/db", () => ({
 }));
 vi.mock("../server/actions/get-order-thumbnails", () => ({
   getOrderThumbnails: mocks.getOrderThumbnails,
+}));
+vi.mock("../server/actions/get-order-delivery", () => ({
+  getOrderDelivery: mocks.getOrderDelivery,
 }));
 
 import { getMyOrder } from "../server/actions/get-my-order";
@@ -98,6 +102,7 @@ beforeEach(() => {
   mocks.getOrderThumbnails.mockResolvedValue(
     new Map([["item-lamp", "/img/lamp.jpg"]]),
   );
+  mocks.getOrderDelivery.mockResolvedValue({ state: "preparing" });
 });
 
 describe("getMyOrder", () => {
@@ -174,7 +179,24 @@ describe("getMyOrder", () => {
         issuedAt: "2026-12-02T09:00:00.000Z",
         pdfAvailable: false,
       },
+      delivery: { state: "preparing" },
     });
+    expect(mocks.getOrderDelivery).toHaveBeenCalledWith("O-123456");
+  });
+
+  it("does not ask Logistics before Accounting confirmed the payment", async () => {
+    mocks.findFirst.mockResolvedValue({
+      ...ROW,
+      payments: [{ ...ROW.payments[0], status: "PENDING", confirmedAt: null }],
+    });
+
+    const result = await getMyOrder(new Headers(), "O-123456");
+
+    expect(result).toMatchObject({
+      kind: "ok",
+      delivery: { state: "not_requested" },
+    });
+    expect(mocks.getOrderDelivery).not.toHaveBeenCalled();
   });
 
   it("returns not_found for another customer's order without asking other teams", async () => {
@@ -186,6 +208,7 @@ describe("getMyOrder", () => {
     });
     expect(mocks.getInvoiceForOrder).not.toHaveBeenCalled();
     expect(mocks.getOrderThumbnails).not.toHaveBeenCalled();
+    expect(mocks.getOrderDelivery).not.toHaveBeenCalled();
   });
 
   it.each([
