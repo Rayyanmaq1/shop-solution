@@ -11,9 +11,9 @@ import {
 } from "../src/features/marketplace/schemas/marketplace.schema";
 import type { Actor } from "../src/features/marketplace/server/access";
 import { uploadListingImage } from "../src/features/marketplace/server/services/images";
+import { createOffer } from "../src/features/marketplace/server/actions/create-offer";
 import {
   approveOffer,
-  createOffer,
   listOffers,
 } from "../src/features/marketplace/server/services/offers";
 import {
