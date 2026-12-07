@@ -32,6 +32,7 @@ import {
   productUrl,
   ROUTES,
 } from "@/features/storefront/utils/routes";
+import { ORDERS_ICON_PATHS } from "@/features/storefront/utils/account-icons";
 import { useCartSummary } from "@/features/storefront/utils/cart-store";
 import { useWishlistCount } from "@/features/storefront/utils/wishlist-store";
 import { mockProducts } from "@/features/storefront/data/products";
@@ -341,6 +342,7 @@ function AccountDropdown() {
 
   const shopLinks = [
     { href: ROUTES.account, label: "My account", icon: ICONS.account },
+    { href: ROUTES.orders, label: "Orders", icon: ORDERS_ICON_PATHS },
     { href: ROUTES.messages, label: "Support", icon: ICONS.message },
     { href: ROUTES.seller, label: "Become a seller", icon: ICONS.dashboard },
   ];

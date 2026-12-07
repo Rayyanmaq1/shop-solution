@@ -14,10 +14,26 @@ vi.mock("../server/services/invoices", () => ({
   resetAccounting,
 }));
 
+const getInvoicePdf = vi.fn();
+vi.mock("../server/services/invoice-pdf", () => ({ getInvoicePdf }));
+
+const approvePayment = vi.fn();
+const rejectPayment = vi.fn();
+const listPaymentsToApprove = vi.fn();
+vi.mock("../server/services/payments", () => ({
+  approvePayment,
+  rejectPayment,
+  listPaymentsToApprove,
+}));
+
 const {
+  approvePaymentHandler,
   createInvoiceHandler,
   getInvoiceHandler,
+  getInvoicePdfHandler,
   listInvoicesHandler,
+  listPaymentsHandler,
+  rejectPaymentHandler,
   resetHandler,
 } = await import("../server/actions/api-handlers");
 
@@ -122,6 +138,61 @@ describe("GET /api/v1/accounting/invoices", () => {
   });
 });
 
+describe("GET /api/v1/accounting/invoices/{invoiceId}/pdf", () => {
+  const pdfRequest = (invoiceId: string) =>
+    getInvoicePdfHandler(new Request(`${base}/${invoiceId}/pdf`), {
+      params: Promise.resolve({ invoiceId }),
+    });
+
+  it("sends the PDF as a download, with invoices:read", async () => {
+    const bytes = new TextEncoder().encode("%PDF-1.4 test");
+    getInvoicePdf.mockResolvedValue({
+      ok: true,
+      data: {
+        invoiceId: "INV-1",
+        fileName: "INV-1.pdf",
+        contentType: "application/pdf",
+        bytes,
+      },
+    });
+    const response = await pdfRequest("INV-1");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/pdf");
+    expect(response.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="INV-1.pdf"',
+    );
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(getInvoicePdf).toHaveBeenCalledWith("INV-1");
+    expect(checkAccountingStaff).toHaveBeenCalledWith(
+      expect.any(Headers),
+      "invoices:read",
+    );
+  });
+
+  it("answers 403 without the permission and builds no PDF", async () => {
+    checkAccountingStaff.mockResolvedValue({ ok: false, status: 403 });
+    const response = await pdfRequest("INV-1");
+    expect(response.status).toBe(403);
+    expect(getInvoicePdf).not.toHaveBeenCalled();
+  });
+
+  it("answers an unknown invoice with the JSON error envelope", async () => {
+    getInvoicePdf.mockResolvedValue({
+      ok: false,
+      status: 404,
+      code: "NOT_FOUND",
+      message: "Invoice INV-404 does not exist.",
+    });
+    const response = await pdfRequest("INV-404");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      error: { code: "NOT_FOUND", message: "Invoice INV-404 does not exist." },
+    });
+  });
+});
+
 describe("POST /api/v1/accounting/reset", () => {
   it("passes the reset's answer on (404 outside test environments)", async () => {
     resetAccounting.mockResolvedValue({
@@ -138,5 +209,96 @@ describe("POST /api/v1/accounting/reset", () => {
     const response = await resetHandler();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: { deletedInvoices: 2 } });
+  });
+});
+
+describe("/api/v1/accounting/payments", () => {
+  const payments = "http://localhost/api/v1/accounting/payments";
+  const ctx = (orderId: string) => ({ params: Promise.resolve({ orderId }) });
+
+  it("lists the payments to approve with invoices:read", async () => {
+    listPaymentsToApprove.mockResolvedValue({ ok: true, data: [] });
+    const response = await listPaymentsHandler(new Request(payments));
+    expect(response.status).toBe(200);
+    expect(checkAccountingStaff).toHaveBeenCalledWith(
+      expect.any(Headers),
+      "invoices:read",
+    );
+  });
+
+  it("approves with invoices:write: 201 when newly approved, 200 when already done", async () => {
+    approvePayment.mockResolvedValue({
+      ok: true,
+      data: { approved: true, invoice: {}, shipment: { kind: "exists" } },
+    });
+    const first = await approvePaymentHandler(
+      new Request(`${payments}/O-1/approve`, { method: "POST" }),
+      ctx("O-1"),
+    );
+    expect(first.status).toBe(201);
+    expect(approvePayment).toHaveBeenCalledWith("O-1");
+    expect(checkAccountingStaff).toHaveBeenCalledWith(
+      expect.any(Headers),
+      "invoices:write",
+    );
+    approvePayment.mockResolvedValue({
+      ok: true,
+      data: { approved: false, invoice: {}, shipment: { kind: "exists" } },
+    });
+    expect(
+      (
+        await approvePaymentHandler(
+          new Request(`${payments}/O-1/approve`, { method: "POST" }),
+          ctx("O-1"),
+        )
+      ).status,
+    ).toBe(200);
+  });
+
+  it("does not approve or reject without access", async () => {
+    checkAccountingStaff.mockResolvedValue({ ok: false, status: 403 });
+    expect(
+      (
+        await approvePaymentHandler(
+          new Request(payments, { method: "POST" }),
+          ctx("O-1"),
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await rejectPaymentHandler(
+          new Request(payments, { method: "POST" }),
+          ctx("O-1"),
+        )
+      ).status,
+    ).toBe(403);
+    expect(approvePayment).not.toHaveBeenCalled();
+    expect(rejectPayment).not.toHaveBeenCalled();
+  });
+
+  it("passes a refused approval on, e.g. 422 AMOUNT_MISMATCH", async () => {
+    approvePayment.mockResolvedValue({
+      ok: false,
+      status: 422,
+      code: "AMOUNT_MISMATCH",
+      message: "no",
+    });
+    const response = await approvePaymentHandler(
+      new Request(payments, { method: "POST" }),
+      ctx("O-1"),
+    );
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.code).toBe("AMOUNT_MISMATCH");
+  });
+
+  it("rejects the payment", async () => {
+    rejectPayment.mockResolvedValue({ ok: true, data: { orderId: "O-1" } });
+    const response = await rejectPaymentHandler(
+      new Request(payments, { method: "POST" }),
+      ctx("O-1"),
+    );
+    expect(response.status).toBe(200);
+    expect(rejectPayment).toHaveBeenCalledWith("O-1");
   });
 });

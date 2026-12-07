@@ -14,7 +14,9 @@ export const invoiceNumberSchema = z
 export const invoiceFilterSchema = z.strictObject({
   orderId: orderIdSchema.optional(),
   customerId: z.string().trim().min(1).max(64).optional(),
-  paymentStatus: z.enum(["open", "paid", "refunded"]).optional(),
+  paymentStatus: z
+    .enum(["open", "paid", "partially_refunded", "refunded"])
+    .optional(),
 });
 export type InvoiceFilter = z.output<typeof invoiceFilterSchema>;
 

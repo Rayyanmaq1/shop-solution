@@ -9,6 +9,7 @@ import {
   listInvoices,
   resetAccounting,
 } from "../services/invoices";
+import { getInvoicePdf } from "../services/invoice-pdf";
 import {
   approvePayment,
   listPaymentsToApprove,
@@ -16,7 +17,7 @@ import {
 } from "../services/payments";
 import { checkAccountingStaff, type AccountingPermission } from "../session";
 
-// /api/v1/accounting/... (contract: src/features/accounting/contract/openapi.yaml 2.1.0)
+// /api/v1/accounting/... (contract: src/features/accounting/contract/openapi.yaml 2.2.0)
 //   success: { "data": ... }
 //   error:   { "error": { "code", "message", "fieldErrors"? } }  (the shared envelope)
 // Storefront saves orders with a PENDING payment; Accounting staff approve them here or in
@@ -118,6 +119,31 @@ export function getInvoiceHandler(request: Request, context: IdContext) {
       // malformed escape: the number check in getInvoice answers 422
     }
     return respond(await getInvoice(id));
+  });
+}
+
+// GET /api/v1/accounting/invoices/{invoiceId}/pdf   the invoice as a PDF download.
+// Customers get theirs through Storefront (getInvoicePdfForOrder), not this route.
+export function getInvoicePdfHandler(request: Request, context: IdContext) {
+  return asStaff(request, "invoices:read", async () => {
+    const { invoiceId } = await context.params;
+    let id = invoiceId;
+    try {
+      id = decodeURIComponent(invoiceId);
+    } catch {
+      // malformed escape: the number check in getInvoicePdf answers 422
+    }
+    const result = await getInvoicePdf(id);
+    if (!result.ok) return respond(result);
+    return new Response(result.data.bytes, {
+      status: 200,
+      headers: {
+        ...NO_STORE,
+        "Content-Type": result.data.contentType,
+        "Content-Disposition": `attachment; filename="${result.data.fileName}"`,
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   });
 }
 

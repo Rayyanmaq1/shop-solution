@@ -1,20 +1,21 @@
 openapi: 3.1.0
 info:
   title: Accounting in the shared app
-  version: 2.0.0
-  summary: Every paid order gets one invoice, stored in the shared database.
+  version: 2.2.0
+  summary: Accounting approves each payment; every approved order gets one invoice and goes to Logistics.
   description: |
-    Storefront owns checkout, orders and payments; Accounting owns invoices. Storefront
-    saves the order and its CONFIRMED payment in the shared database; Accounting builds the
-    invoice from those rows and stores it in the shared tables Invoice and InvoiceLine.
+    Storefront owns checkout and orders and saves each order with its Payment in status
+    PENDING. Accounting reviews and approves the payment (agreed with Storefront on PR #65):
+    approving sets the Payment to CONFIRMED and writes the invoice (shared tables Invoice
+    and InvoiceLine) in one transaction; only then is the order released to Logistics:
+    Accounting requests the shipment (Logistics POST /shipments, agreed in session 7).
+    Rejecting sets the Payment to FAILED; the order gets no invoice and no shipment.
     Storefront creates no invoice.
 
-    Inside the shared app, Storefront calls `invoiceOrder(order.id)` from
-    `@/features/accounting/server` after saving the order (one call; a second call is
-    harmless). As a safety net the invoice workspace invoices every paid order without an
-    invoice whenever Accounting staff open it. The HTTP routes below need a signed-in
-    account with Admin & Identity's `invoices:read` (GET) or `invoices:write` (POST); the
-    `accountant` role has both.
+    The invoice workspace also invoices any order whose payment is already CONFIRMED but
+    has no invoice (safety net). The HTTP routes below need a signed-in account with Admin
+    & Identity's `invoices:read` (GET) or `invoices:write` (POST); the `accountant` role
+    has both.
 
     Rules: money is int cents with VAT included. The invoice is the binding tax document:
     VAT per line on the line total after its stored discount (OrderDiscountAllocation),
@@ -22,7 +23,22 @@ info:
     totals are the sums of the lines and must equal Order.grandTotalMinor, the amount paid.
     Invoice number: INV- plus the order number (O-123456 -> INV-123456).
 
+    Refunds never change an issued invoice: they are listed against it and the payment
+    status becomes `partially_refunded` or `refunded`. An order refunded before it was
+    invoiced still gets its invoice. The invoice PDF shows the shop operator's legal
+    details (ACCOUNTING_ISSUER_*) and the order's delivery address as the invoice address.
+    Customers get their PDF through Storefront's order page: Storefront checks the session
+    and calls the server function `getInvoicePdfForOrder({ orderId, customerId })`, which
+    checks again that the invoice is that customer's (404 otherwise).
+
     Changelog:
+    - 2.2.0 (week 10, additions only): invoice PDF. New `GET /invoices/{invoiceId}/pdf`
+      (staff download) and the server function `getInvoicePdfForOrder` for Storefront.
+      New payment status `partially_refunded` (before, a partly refunded invoice showed as
+      `open`). Refunds no longer stop an order from being invoiced.
+    - 2.1.0 (week 9, additions only): payment approval. New `GET /payments` (orders
+      waiting for approval), `POST /payments/{orderId}/approve` (CONFIRMED + invoice, then
+      the shipment request to Logistics) and `POST /payments/{orderId}/reject` (FAILED).
     - 2.0.0 (week 9): invoices live in the shared database. POST /invoices takes only
       `{ orderId }` and reads the stored order (breaking: 1.0.0 took the whole paid order,
       no team had used it). Invoice IDs are invoice numbers. New `POST /reset` for tests.
@@ -35,9 +51,86 @@ servers:
 security:
   - shopSession: []
 tags:
+  - name: payments
   - name: invoices
   - name: system
 paths:
+  /api/v1/accounting/payments:
+    get:
+      tags: [payments]
+      operationId: listPaymentsToApprove
+      summary: Orders whose payment waits for Accounting's approval (PENDING, no invoice)
+      responses:
+        "200":
+          description: Oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/PaymentToApprove" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/accounting/payments/{orderId}/approve:
+    post:
+      tags: [payments]
+      operationId: approvePayment
+      summary: Approve the payment, write the invoice, release the order to Logistics (steps f, g, k)
+      description: |
+        Checks that the pending payment equals Order.grandTotalMinor and that the stored
+        amounts give a valid invoice; then sets the Payment to CONFIRMED and writes the
+        invoice in one transaction, then requests the shipment from Logistics. The shipment
+        outcome never undoes the approval. Repeating the call for an approved order returns
+        its invoice (200) and only retries the shipment.
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "201":
+          description: Payment approved and invoice written.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalEnvelope" }
+        "200":
+          description: The payment was already approved; the invoice is returned.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovalEnvelope" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/accounting/payments/{orderId}/reject:
+    post:
+      tags: [payments]
+      operationId: rejectPayment
+      summary: Reject the payment (FAILED); no invoice, no shipment
+      parameters:
+        - $ref: "#/components/parameters/OrderId"
+      responses:
+        "200":
+          description: Payment rejected.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [orderId]
+                    properties:
+                      orderId: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/accounting/invoices:
     post:
       tags: [invoices]
@@ -133,6 +226,41 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/accounting/invoices/{invoiceId}/pdf:
+    get:
+      tags: [invoices]
+      operationId: getInvoicePdf
+      summary: The invoice as a PDF download (Accounting staff)
+      description: |
+        Built on the server from the stored invoice: issuer, invoice address, lines with
+        discount and VAT, VAT per rate, totals, payments and refunds. Customers do not use
+        this route; Storefront serves their PDF after its own ownership check, with the
+        server function `getInvoicePdfForOrder`.
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          description: The invoice number.
+          schema: { type: string, pattern: "^INV-.+$" }
+          example: INV-123456
+      responses:
+        "200":
+          description: The PDF, as an attachment named after the invoice number.
+          headers:
+            Content-Disposition:
+              schema:
+                {
+                  type: string,
+                  examples: ['attachment; filename="INV-123456.pdf"'],
+                }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/v1/accounting/reset:
     post:
       tags: [system]
@@ -159,6 +287,14 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 components:
+  parameters:
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      description: The shop's order ID (Order.id).
+      schema: { type: string, minLength: 1, maxLength: 64 }
+      example: O-123456
   securitySchemes:
     shopSession:
       type: apiKey
@@ -170,6 +306,7 @@ components:
       description: |
         The shared error envelope. Codes: `VALIDATION_ERROR` (422), `INVALID_ORDER`,
         `DISCOUNT_NOT_ALLOCATED`, `TOTAL_MISMATCH` (422, nothing written), `NOT_PAID` (409),
+        `NO_PENDING_PAYMENT` (409), `AMOUNT_MISMATCH` (422),
         `NOT_FOUND` (404), `UNAUTHENTICATED` (401), `FORBIDDEN` (403),
         `IDENTITY_UNAVAILABLE` or `ACCOUNTING_UNAVAILABLE` (503).
       content:
@@ -190,9 +327,48 @@ components:
                       type: array
                       items: { type: string }
   schemas:
+    PaymentToApprove:
+      type: object
+      properties:
+        orderId: { type: string }
+        customerId: { type: string }
+        placedAt: { type: string, format: date-time }
+        currency: { type: string }
+        grandTotalMinor: { type: integer }
+        paymentId: { type: string }
+        amountMinor: { type: integer }
+        provider: { type: string }
+        providerReference: { type: [string, "null"] }
+    ShipmentOutcome:
+      type: object
+      required: [kind]
+      description: What Logistics answered to the shipment request.
+      properties:
+        kind:
+          {
+            type: string,
+            enum: [created, exists, no_address, rejected, unavailable],
+          }
+        shipmentId: { type: [string, "null"] }
+        message: { type: string }
+    ApprovalEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [invoice, approved, shipment]
+          properties:
+            invoice: { $ref: "#/components/schemas/Invoice" }
+            approved: { type: boolean }
+            shipment: { $ref: "#/components/schemas/ShipmentOutcome" }
     PaymentStatus:
       type: string
-      enum: [open, paid, refunded]
+      enum: [open, paid, partially_refunded, refunded]
+      description: |
+        open: not fully paid; paid: confirmed payments cover the invoice;
+        partially_refunded / refunded: part / all of the payment was refunded. The invoice's
+        amounts stay as issued.
     InvoiceLine:
       type: object
       properties:
@@ -232,11 +408,8 @@ components:
           description: "`Order.taxTotalMinor` as checkout stored it; shown when it differs from the invoice's VAT."
         paymentStatus: { $ref: "#/components/schemas/PaymentStatus" }
         shipmentStatus:
-          {
-            type: [string, "null"],
-            description: Logistics' shipment status,
-            null without a shipment.,
-          }
+          type: [string, "null"]
+          description: "Logistics' shipment status; null without a shipment."
         shipmentId: { type: [string, "null"] }
         lines:
           type: array

@@ -11,6 +11,12 @@ export {
   listInvoices,
   resetAccounting,
 } from "./services/invoices";
+// Storefront's order page: the customer's invoice as a PDF, after its ownership check.
+export {
+  getInvoicePdf,
+  getInvoicePdfForOrder,
+  type InvoicePdf,
+} from "./services/invoice-pdf";
 export {
   approvePayment,
   listPaymentsToApprove,
@@ -21,6 +27,7 @@ export {
   approvePaymentHandler,
   createInvoiceHandler,
   getInvoiceHandler,
+  getInvoicePdfHandler,
   listInvoicesHandler,
   listPaymentsHandler,
   rejectPaymentHandler,

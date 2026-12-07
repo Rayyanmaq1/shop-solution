@@ -5,11 +5,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/components/ui/card";
+import { Button } from "@/shared/components/ui/button";
 import type { Invoice } from "../types/invoice";
 import { formatMinor } from "../utils/money";
+import { PAYMENT_STATUS_LABEL } from "../utils/payment-status";
 import { RetryShipment } from "./payment-decision";
-
-const PAYMENT_LABEL = { open: "Open", paid: "Paid", refunded: "Refunded" };
 // Logistics' shipment statuses (ShipmentStatus in the shared schema).
 const SHIPMENT_LABEL: Record<string, string> = {
   CREATED: "Shipment created",
@@ -66,13 +66,23 @@ export function InvoiceDetail({
           <span className="font-mono">{invoice.customerId}</span> · issued{" "}
           {formatDate(invoice.issuedAt)}
         </CardDescription>
+        <div className="pt-2">
+          <Button asChild variant="outline" size="sm">
+            <a
+              href={`/api/v1/accounting/invoices/${encodeURIComponent(invoice.invoiceId)}/pdf`}
+              download
+            >
+              Download PDF
+            </a>
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="grid gap-6">
         <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
           <div>
             <dt className="text-muted-foreground">Payment</dt>
             <dd className="font-medium">
-              {PAYMENT_LABEL[invoice.paymentStatus]}
+              {PAYMENT_STATUS_LABEL[invoice.paymentStatus]}
             </dd>
           </div>
           <div>

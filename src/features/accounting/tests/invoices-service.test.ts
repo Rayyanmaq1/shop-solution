@@ -303,6 +303,16 @@ describe("reading invoices (step o)", () => {
     expect(toInvoice(row as never).paymentStatus).toBe("refunded");
   });
 
+  it("shows a partly refunded invoice as partially refunded, its amounts unchanged", () => {
+    const row = invoiceRow();
+    row.order.payments[0].refunds = [{ amountMinor: 1_000 }] as never;
+    expect(toInvoice(row as never)).toMatchObject({
+      paymentStatus: "partially_refunded",
+      grossTotalMinor: 5_391,
+      vatTotalMinor: 861,
+    });
+  });
+
   it("lists invoices filtered by customer and payment status", async () => {
     repo.findInvoices.mockResolvedValue([invoiceRow()]);
     const paid = await listInvoices({
