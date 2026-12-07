@@ -17,6 +17,7 @@
 
 import { useEffect } from "react";
 import Image from "next/image";
+import { isUnoptimizedImage } from "@/features/storefront/utils/image-src";
 import { formatCurrency } from "@/features/storefront/utils/pricing";
 import { Product } from "@/features/storefront/types/product";
 
@@ -67,6 +68,7 @@ export default function StickyAddToCart({
               fill
               sizes="48px"
               style={{ objectFit: "cover" }}
+              unoptimized={isUnoptimizedImage(product.images[0])}
             />
           </div>
         )}
