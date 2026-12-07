@@ -15,6 +15,7 @@
  */
 
 import Image from "next/image";
+import { isUnoptimizedImage } from "@/features/storefront/utils/image-src";
 import Link from "next/link";
 import { formatCurrency } from "@/features/storefront/utils/pricing";
 import { ROUTES } from "@/features/storefront/utils/routes";
@@ -88,6 +89,7 @@ export default function PurchaseToast({
                   fill
                   sizes="56px"
                   style={{ objectFit: "cover" }}
+                  unoptimized={isUnoptimizedImage(toast.product.images[0])}
                 />
               </div>
             )}

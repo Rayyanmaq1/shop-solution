@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Marketplace API
-  version: 3.0.0
+  version: 3.1.0
   summary:
     Seller onboarding, listings with moderation, the public offer catalog,
     and each shop's sales.
@@ -1266,6 +1266,7 @@ components:
             - contactEmail
             - address
             - statusReason
+            - commissionBasisPoints
           properties:
             legalName:
               type: string
@@ -1279,6 +1280,13 @@ components:
                 - type: string
                   description: Why the registration was rejected.
                 - type: "null"
+            commissionBasisPoints:
+              type: integer
+              minimum: 0
+              maximum: 10000
+              description: Commission rate in basis points (`1200` = 12 %). Checkout sends it with the order line; Accounting calculates the commission (amount paid x rate / 10000, rounded half up). Marketplace only stores it.
+              examples:
+                - 1000
     MyShop:
       type: object
       required:

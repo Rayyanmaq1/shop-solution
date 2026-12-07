@@ -75,6 +75,7 @@ export function toSellerAccount(row: SellerRow): SellerAccount {
       country: row.country,
     },
     statusReason: row.statusReason,
+    commissionBasisPoints: row.commissionBasisPoints,
   };
 }
 

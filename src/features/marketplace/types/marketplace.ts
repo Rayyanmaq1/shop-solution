@@ -34,6 +34,8 @@ export type SellerAccount = Seller & {
   contactEmail: string;
   address: Address;
   statusReason: string | null;
+  /** Commission rate in basis points (`1200` = 12 %). Accounting calculates the commission. */
+  commissionBasisPoints: number;
 };
 
 /** A category from the shared catalog (`Category`). */

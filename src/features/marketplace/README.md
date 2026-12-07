@@ -11,7 +11,7 @@ Implemented on the [canonical shop schema](../../../prisma/schema.prisma). There
 - **UI:** seller dashboard at `/seller`. It covers sign-in (interim), shop setup, listing products with variations and images, sales, and shop details.
 - **Moderation:** API only. Admin & Identity builds the moderation pages (agreed in session 6).
 
-Commission and payouts are listed under Marketplace in the ownership table, but no code exists for them yet. The schema has no commission or payout record (see [Open decisions](#open-decisions)).
+**Commission rate:** each `Seller` has `commissionBasisPoints` (integer 0 to 10000, `1200` = 12 %, default `1000`), returned in `SellerAccount`. Marketplace only stores it. Checkout reads it when an order is placed and sends it with the order line, and Accounting calculates the commission: amount paid for the line (after discount, including VAT) x rate / 10000, rounded half up. Sellers cannot change their own rate. Payouts have no code yet (see [Open decisions](#open-decisions)).
 
 ## Run locally
 
@@ -167,7 +167,7 @@ Each is in one place, so it can be swapped without touching callers.
 
 ### Open decisions
 
-1. **Commission and payouts.** The schema has no commission rate, payout, or Accounting acknowledgement per order line. The earlier draft stored `invoiceStatus` and `invoiceId` on its own sale table. If Accounting needs a seller-side record, attach it to `OrderLine` through an agreed relation.
+1. **Commission and payouts.** Decided with Accounting (PR #35): the rate lives on `Seller.commissionBasisPoints` and Accounting calculates the commission and invoices. Still open: who changes a seller's rate (no operation exists yet), where the rate is snapshotted on the order line at purchase (Checkout), and the payout and Accounting acknowledgement records. The schema has no payout or acknowledgement record per order line. The earlier draft stored `invoiceStatus` and `invoiceId` on its own sale table. If Accounting needs a seller-side record, attach it to `OrderLine` through an agreed relation.
 2. **Who creates products.** Marketplace creates a `draft` `Product` for each new listing and activates it on approval. Catalog editing belongs provisionally to Admin & Identity. Agree whether sellers may create products and how a seller offers an existing product. There is no operation for that yet.
 3. **Categories.** No team manages categories yet. Listing needs at least one; `pnpm marketplace:seed` adds some to a local database only.
 4. **Stock authority.** Inventory ownership is unassigned. Marketplace writes only `onHand` for its sellers' items and never `held`.
