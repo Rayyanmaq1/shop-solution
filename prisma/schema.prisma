@@ -8,18 +8,20 @@ datasource db {
 }
 
 model User {
-  id                String         @id
+  id                String            @id
   name              String
-  email             String         @unique
-  emailVerified     Boolean        @default(false)
+  email             String            @unique
+  emailVerified     Boolean           @default(false)
   image             String?
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
   customer          Customer?
   sellerMemberships SellerMember[]
   roleAssignments   UserRole[]
   sessions          Session[]
   accounts          Account[]
+  crmReplies        CrmSupportReply[]
+  crmNotes          CrmCustomerNote[]
 
   @@map("user")
 }
@@ -186,6 +188,8 @@ model Customer {
   consents    MarketingConsent[]
   carts       Cart[]
   orders      Order[]
+  crmTickets  CrmSupportTicket[]
+  crmNotes    CrmCustomerNote[]
 
   @@map("customer")
 }
@@ -289,23 +293,23 @@ model ProductVariant {
 }
 
 model Seller {
-  id           String         @id @default(cuid())
-  displayName  String
-  legalName    String
-  contactEmail String
-  street       String
-  postalCode   String
-  city         String
-  country      String         @db.Char(2)
-  status       SellerStatus   @default(PENDING)
-  statusReason String?
+  id                    String         @id @default(cuid())
+  displayName           String
+  legalName             String
+  contactEmail          String
+  street                String
+  postalCode            String
+  city                  String
+  country               String         @db.Char(2)
+  status                SellerStatus   @default(PENDING)
+  statusReason          String?
   // Commission rate in basis points (1200 = 12 %). Checkout sends it with the
   // order line; Accounting calculates the commission. Range 0..10000 (DB check).
-  commissionBasisPoints Int         @default(1000)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  members      SellerMember[]
-  offers       Offer[]
+  commissionBasisPoints Int            @default(1000)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  members               SellerMember[]
+  offers                Offer[]
 
   @@index([status])
   @@map("seller")
@@ -789,4 +793,56 @@ model EventReceipt {
 
   @@id([consumer, source, eventId])
   @@map("event_receipt")
+}
+
+// CRM owns these records. Order/attempt IDs remain owner references, not copies.
+model CrmSupportTicket {
+  id         String            @id @default(uuid()) @db.Uuid
+  customerId String
+  customer   Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  kind       String
+  orderId    String?
+  attemptId  String?
+  body       String
+  createdAt  DateTime          @default(now())
+  replies    CrmSupportReply[]
+
+  @@index([customerId, createdAt, id])
+  @@map("crm_support_ticket")
+}
+
+model CrmSupportReply {
+  id        String           @id @default(uuid()) @db.Uuid
+  ticketId  String           @db.Uuid
+  ticket    CrmSupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User             @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  body      String
+  createdAt DateTime         @default(now())
+
+  @@index([ticketId, createdAt, id])
+  @@map("crm_support_reply")
+}
+
+model CrmCustomerNote {
+  id         String   @id @default(uuid()) @db.Uuid
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  authorId   String
+  author     User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  body       String
+  createdAt  DateTime @default(now())
+
+  @@index([customerId, createdAt, id])
+  @@map("crm_customer_note")
+}
+
+model CrmReceivedEvent {
+  source     String
+  eventId    String
+  event      Json
+  receivedAt DateTime @default(now())
+
+  @@id([source, eventId])
+  @@map("crm_received_event")
 }
