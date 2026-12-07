@@ -10,25 +10,44 @@ import {
 const repo = "https://github.com/rohit4242/shop-solution/blob/main";
 
 const sections = [
-  { id: "handover", title: "From paid order to invoice" },
+  { id: "handover", title: "Payment approval and invoice" },
   { id: "reads", title: "What Accounting reads" },
   { id: "rules", title: "VAT and totals" },
   { id: "read", title: "Reading invoices" },
+  { id: "pdf", title: "Invoice PDF" },
   { id: "errors", title: "Errors" },
   { id: "reset", title: "Reset for tests" },
   { id: "run", title: "Run it locally" },
   { id: "contracts", title: "Contracts" },
 ];
 
-const storefrontExample = `import { invoiceOrder } from "@/features/accounting/server";
+const approvalExample = `import { approvePayment } from "@/features/accounting/server";
 
-// In Storefront's server code, after the order and its CONFIRMED payment are saved:
-const result = await invoiceOrder(order.id);
+// What the "Approve" button does (or POST /api/v1/accounting/payments/{orderId}/approve):
+const result = await approvePayment("O-123456");
 if (result.ok) {
-  // result.data.invoice.invoiceId, e.g. "INV-123456"
+  // result.data.invoice.invoiceId    "INV-123456"
+  // result.data.shipment.kind        "created" | "exists" | "no_address" | "rejected" | "unavailable"
+}`;
+
+const pdfExample = `import { getInvoicePdfForOrder } from "@/features/accounting/server";
+
+// In Storefront's own route, after its session check found the signed-in customer:
+const result = await getInvoicePdfForOrder({ orderId, customerId });
+if (!result.ok) {
+  // 404: no invoice yet, or not this customer's order; 422 invalid input; 503 try later
+  return Response.json(
+    { error: { code: result.code, message: result.message } },
+    { status: result.status },
+  );
 }
-// Not ok? The order stays paid. Accounting's workspace invoices it later,
-// or lists why it cannot (see "Errors").`;
+return new Response(result.data.bytes, {
+  headers: {
+    "Content-Type": result.data.contentType, // "application/pdf"
+    "Content-Disposition": \`attachment; filename="\${result.data.fileName}"\`,
+    "Cache-Control": "no-store",
+  },
+});`;
 
 const reads: [string, string, string][] = [
   [
@@ -51,17 +70,41 @@ const reads: [string, string, string][] = [
     "shippingMinor (not reversed)",
     "A free-shipping discount.",
   ],
-  ["ShippingMethod", "name", "Shipping becomes its own line."],
+  [
+    "ShippingMethod",
+    "id, name",
+    "Shipping becomes its own line; STANDARD or EXPRESS for Logistics.",
+  ],
+  [
+    "OrderAddress",
+    "recipientName, street, postalCode, city, country",
+    "Sent to Logistics with the shipment request; the invoice address on the PDF.",
+  ],
+  [
+    "Refund",
+    "amountMinor, recordedAt, reason",
+    "Listed on the invoice; the issued invoice never changes.",
+  ],
   [
     "Payment",
-    "status CONFIRMED, amountMinor, provider, providerReference, confirmedAt",
-    "Only fully paid orders get an invoice.",
+    "status, amountMinor, provider, providerReference, confirmedAt",
+    "Storefront saves it PENDING; Accounting sets CONFIRMED (approve) or FAILED (reject). The only field Accounting changes outside its own tables.",
   ],
   ["Shipment", "status", "Shown on the invoice (Logistics)."],
 ];
 
 const errors: [string, string, string][] = [
   ["404", "NOT_FOUND", "No such order or invoice."],
+  [
+    "409",
+    "NO_PENDING_PAYMENT",
+    "Approve / reject: the order has no payment waiting (already decided, or none).",
+  ],
+  [
+    "422",
+    "AMOUNT_MISMATCH",
+    "Approve: the pending payment does not equal Order.grandTotalMinor. The payment stays pending.",
+  ],
   [
     "409",
     "NOT_PAID",
@@ -193,9 +236,10 @@ export function AccountingDocs() {
             Accounting
           </h1>
           <p className="max-w-3xl text-base text-muted-foreground">
-            Accounting turns every paid order into exactly one invoice with
-            German VAT, stored in the shared <code>Invoice</code> and{" "}
-            <code>InvoiceLine</code> tables, and shows them in the{" "}
+            Accounting approves each payment, turns every approved order into
+            exactly one invoice with German VAT, stored in the shared{" "}
+            <code>Invoice</code> and <code>InvoiceLine</code> tables, releases
+            the order to Logistics, and shows the invoices in the{" "}
             <Link href="/accounting/invoices" className={link}>
               invoice workspace
             </Link>
@@ -220,27 +264,39 @@ export function AccountingDocs() {
 
         <Section
           id="handover"
-          title="From paid order to invoice (story steps f, k)"
+          title="Payment approval and invoice (story steps f, g, k)"
         >
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>
+              Storefront saves the order with its <code>Payment</code> in status{" "}
+              <code>PENDING</code>. The customer sees &quot;Pending Accounting
+              approval&quot;.
+            </li>
+            <li>
+              Accounting staff review it under{" "}
+              <strong>Payments to approve</strong> in the invoice workspace.
+            </li>
+            <li>
+              <strong>Approve:</strong> the payment becomes{" "}
+              <code>CONFIRMED</code> and the invoice is written, in one
+              transaction. Only then is the order released to Logistics:
+              Accounting requests the shipment (Logistics{" "}
+              <code>POST /shipments</code>, agreed in session 7). If Logistics
+              is down, the approval stands and the shipment can be requested
+              again from the invoice.
+            </li>
+            <li>
+              <strong>Reject:</strong> the payment becomes <code>FAILED</code>;
+              no invoice, no shipment.
+            </li>
+          </ol>
           <p>
-            Storefront owns checkout, orders and payments; Accounting owns
-            invoices. Storefront never creates an invoice. It saves the order
-            and its <code>CONFIRMED</code> payment in the shared database, and
-            Accounting builds the invoice from those rows. Invoice number:{" "}
+            Storefront never creates an invoice. Invoice number:{" "}
             <code>INV-</code> plus the order number (<code>O-123456</code> →{" "}
-            <code>INV-123456</code>).
+            <code>INV-123456</code>). Approval needs <code>invoices:write</code>{" "}
+            (accountant role).
           </p>
-          <p>
-            For the invoice to appear immediately, Storefront calls one server
-            function after saving the order. No HTTP or token is needed, and a
-            second call is harmless:
-          </p>
-          <Code>{storefrontExample}</Code>
-          <p>
-            As a safety net, the invoice workspace invoices every paid order
-            that has no invoice yet each time Accounting staff open it. So no
-            paid order stays without an invoice, even if the call is missing.
-          </p>
+          <Code>{approvalExample}</Code>
         </Section>
 
         <Section id="reads" title="What Accounting reads">
@@ -282,6 +338,12 @@ export function AccountingDocs() {
               mouse 59.90 with 10 % off and shipping 4.99 gives 8.61 + 0.80 =
               9.41 per line; VAT taken once on the 58.90 total would give 9.40.
             </li>
+            <li>
+              A refund never changes the issued invoice. It is listed against it
+              and the payment status becomes <code>partially_refunded</code> or{" "}
+              <code>refunded</code>. An order refunded before it was invoiced
+              still gets its invoice.
+            </li>
           </ul>
         </Section>
 
@@ -308,6 +370,43 @@ export function AccountingDocs() {
               new, 200 if it already had one).
             </li>
           </ul>
+        </Section>
+
+        <Section id="pdf" title="Invoice PDF (customer download)">
+          <p>
+            Accounting builds the PDF on the server from the stored invoice: the
+            shop operator&apos;s legal details, the invoice address, lines with
+            discount and VAT, VAT per rate, totals, payments and refunds.
+            Storefront serves it on the customer&apos;s order page and never
+            builds its own.
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              Storefront first checks with the signed-in session that the order
+              is the customer&apos;s, then calls{" "}
+              <code>getInvoicePdfForOrder({"{ orderId, customerId }"})</code>.
+              Accounting checks again: another customer&apos;s order answers
+              404, like an order without invoice.
+            </li>
+            <li>
+              The invoice address is the order&apos;s delivery address (
+              <code>OrderAddress</code>), the only address the shared schema
+              stores per order.
+            </li>
+            <li>
+              The issuer comes from <code>ACCOUNTING_ISSUER_NAME</code>,{" "}
+              <code>ACCOUNTING_ISSUER_ADDRESS</code>,{" "}
+              <code>ACCOUNTING_ISSUER_VAT_ID</code> and{" "}
+              <code>ACCOUNTING_ISSUER_EMAIL</code>; without them the PDF shows
+              marked sample details.
+            </li>
+            <li>
+              Accounting staff download it from the invoice workspace or{" "}
+              <code>GET /api/v1/accounting/invoices/INV-…/pdf</code> (
+              <code>invoices:read</code>).
+            </li>
+          </ul>
+          <Code>{pdfExample}</Code>
         </Section>
 
         <Section id="errors" title="Errors">
@@ -347,7 +446,11 @@ export function AccountingDocs() {
               open <code>/accounting/invoices</code>.
             </li>
             <li>
-              Place an order in the shop: its invoice appears in the workspace.
+              Place an order in the shop, then approve its payment under
+              &quot;Payments to approve&quot;: the invoice appears. For the
+              shipment request, run Logistics&apos; service and set{" "}
+              <code>LOGISTICS_API_URL</code> /{" "}
+              <code>LOGISTICS_ACCOUNTING_TOKEN</code>.
             </li>
           </ol>
         </Section>
@@ -358,7 +461,7 @@ export function AccountingDocs() {
               <a href="/docs/accounting/openapi.yaml" className={link}>
                 OpenAPI of the shared-app routes
               </a>{" "}
-              (<code>/api/v1/accounting</code>, 2.0.0).
+              (<code>/api/v1/accounting</code>, 2.2.0).
             </li>
             <li>
               <a

@@ -9,6 +9,7 @@ import {
 import type {
   AccountingResult,
   Invoice,
+  InvoiceDocument,
   InvoiceSummary,
   InvoicingProblem,
   PaymentStatus,
@@ -22,6 +23,7 @@ import {
   findPaidOrderIdsWithoutInvoice,
   insertInvoice,
   loadOrderToInvoice,
+  type InvoiceDocumentRow,
   type InvoiceRow,
 } from "../repositories/invoice-repository";
 
@@ -68,8 +70,31 @@ function paymentStatusOf(row: InvoiceRow): PaymentStatus {
   const refunded = row.order.payments
     .flatMap((p) => p.refunds)
     .reduce((sum, r) => sum + r.amountMinor, 0);
-  if (refunded > 0 && refunded >= confirmed) return "refunded";
-  return confirmed - refunded >= row.grossMinor ? "paid" : "open";
+  if (refunded > 0)
+    return refunded >= confirmed ? "refunded" : "partially_refunded";
+  return confirmed >= row.grossMinor ? "paid" : "open";
+}
+
+/** The invoice plus what its PDF shows besides the issuer (address, sellers, refunds). */
+export function toInvoiceDocument(row: InvoiceDocumentRow): InvoiceDocument {
+  const sellerByLineNumber: Record<number, string> = {};
+  for (const line of row.lines)
+    if (line.orderLine?.sellerDisplayName)
+      sellerByLineNumber[line.lineNumber] = line.orderLine.sellerDisplayName;
+  return {
+    invoice: toInvoice(row),
+    orderPlacedAt: row.order.placedAt.toISOString(),
+    invoiceAddress: row.order.deliveryAddress,
+    sellerByLineNumber,
+    refunds: row.order.payments
+      .flatMap((p) => p.refunds)
+      .sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime())
+      .map((r) => ({
+        amountMinor: r.amountMinor,
+        recordedAt: r.recordedAt.toISOString(),
+        reason: r.reason,
+      })),
+  };
 }
 
 export function toInvoice(row: InvoiceRow): Invoice {

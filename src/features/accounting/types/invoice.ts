@@ -1,7 +1,12 @@
 // Accounting's invoice as the shared app shows it. Stored in the shared tables Invoice and
 // InvoiceLine; payments and shipment come from the order (Payment, Shipment).
 
-export type PaymentStatus = "open" | "paid" | "refunded";
+/**
+ * open: not fully paid; paid: confirmed payments cover the invoice; partially_refunded:
+ * some of the payment was refunded; refunded: all of it was refunded. The invoice itself
+ * never changes: refunds are recorded against it.
+ */
+export type PaymentStatus = "open" | "paid" | "partially_refunded" | "refunded";
 
 export type InvoiceLine = {
   lineNumber: number;
@@ -57,6 +62,36 @@ export type InvoiceSummary = Pick<
   | "grossTotalMinor"
   | "paymentStatus"
 >;
+
+/** The order's address as Storefront stored it (OrderAddress). */
+export type InvoiceAddress = {
+  recipientName: string;
+  street: string;
+  postalCode: string;
+  city: string;
+  /** ISO 3166-1 alpha-2, e.g. DE. */
+  country: string;
+};
+
+export type InvoiceRefund = {
+  amountMinor: number;
+  recordedAt: string;
+  reason: string | null;
+};
+
+/** Everything the invoice PDF shows besides the issuer. */
+export type InvoiceDocument = {
+  invoice: Invoice;
+  orderPlacedAt: string;
+  /**
+   * The shared schema stores one address per order (the delivery address); it is the
+   * invoice address until Storefront stores a separate billing address. Null if none.
+   */
+  invoiceAddress: InvoiceAddress | null;
+  /** Marketplace seller per invoice line number (OrderLine.sellerDisplayName). */
+  sellerByLineNumber: Record<number, string>;
+  refunds: InvoiceRefund[];
+};
 
 /** A paid order that could not be invoiced, with the reason. */
 export type InvoicingProblem = {

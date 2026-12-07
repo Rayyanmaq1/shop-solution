@@ -229,6 +229,7 @@ describe.skipIf(!testDatabaseUrl)(
       // Nobody called invoiceOrder: the workspace's safety net picks the paid orders up.
       // (The reset clears only Accounting's tables, so paid orders of the tests above are
       // invoiced again too; in the shared story reset Storefront clears its orders.)
+      // Newest first, so f and k are in the first run whatever else the database holds.
       const sync = await accounting.invoicePaidOrders();
       expect(sync.ok && sync.data.created).toEqual(
         expect.arrayContaining([f, k].map((id) => id.replace(/^O-/, "INV-"))),

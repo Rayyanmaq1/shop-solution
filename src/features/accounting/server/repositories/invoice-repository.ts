@@ -39,12 +39,7 @@ const orderSelect = {
   discounts: { select: { shippingMinor: true, reversedAt: true } },
   payments: {
     orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      status: true,
-      amountMinor: true,
-      refunds: { select: { amountMinor: true } },
-    },
+    select: { id: true, status: true, amountMinor: true },
   },
   invoice: { select: { number: true } },
 } as const satisfies Prisma.OrderSelect;
@@ -54,7 +49,10 @@ type OrderRow = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
 export type OrderToInvoice = {
   order: OrderForInvoice;
   customerId: string;
-  /** Confirmed payments minus refunds. */
+  /**
+   * Confirmed payments. Refunds do not lower it: a refund corrects an invoice, it does not
+   * undo the sale, so an order refunded before it was invoiced still gets its invoice.
+   */
   paidMinor: number;
   /** The payment waiting for Accounting's approval (status PENDING), if any. */
   pendingPayment?: { paymentId: string; amountMinor: number } | null;
@@ -63,13 +61,10 @@ export type OrderToInvoice = {
 
 function toOrderToInvoice(row: OrderRow): OrderToInvoice {
   const confirmed = row.payments.filter((p) => p.status === "CONFIRMED");
-  const refunded = confirmed
-    .flatMap((p) => p.refunds)
-    .reduce((sum, r) => sum + r.amountMinor, 0);
   const pending = row.payments.find((p) => p.status === "PENDING");
   return {
     customerId: row.customerId,
-    paidMinor: confirmed.reduce((sum, p) => sum + p.amountMinor, 0) - refunded,
+    paidMinor: confirmed.reduce((sum, p) => sum + p.amountMinor, 0),
     pendingPayment: pending
       ? { paymentId: pending.id, amountMinor: pending.amountMinor }
       : null,
@@ -252,6 +247,58 @@ export function findInvoiceByOrderId(
   orderId: string,
 ): Promise<InvoiceRow | null> {
   return db.invoice.findUnique({ where: { orderId }, select: invoiceSelect });
+}
+
+/** The invoice plus what only its PDF shows: address, order date, sellers, refunds. */
+export const invoiceDocumentSelect = {
+  ...invoiceSelect,
+  lines: {
+    ...invoiceSelect.lines,
+    select: {
+      ...invoiceSelect.lines.select,
+      orderLine: {
+        select: {
+          ...invoiceSelect.lines.select.orderLine.select,
+          sellerDisplayName: true,
+        },
+      },
+    },
+  },
+  order: {
+    select: {
+      ...invoiceSelect.order.select,
+      placedAt: true,
+      deliveryAddress: {
+        select: {
+          recipientName: true,
+          street: true,
+          postalCode: true,
+          city: true,
+          country: true,
+        },
+      },
+      payments: {
+        ...invoiceSelect.order.select.payments,
+        select: {
+          ...invoiceSelect.order.select.payments.select,
+          refunds: {
+            orderBy: { recordedAt: "asc" },
+            select: { amountMinor: true, recordedAt: true, reason: true },
+          },
+        },
+      },
+    },
+  },
+} as const satisfies Prisma.InvoiceSelect;
+
+export type InvoiceDocumentRow = Prisma.InvoiceGetPayload<{
+  select: typeof invoiceDocumentSelect;
+}>;
+
+export function findInvoiceDocument(
+  where: { number: string } | { orderId: string },
+): Promise<InvoiceDocumentRow | null> {
+  return db.invoice.findUnique({ where, select: invoiceDocumentSelect });
 }
 
 export function findInvoices(filter: {

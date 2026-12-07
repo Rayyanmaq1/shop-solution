@@ -21,6 +21,7 @@ import {
 import { listPaymentsToApprove } from "../server/services/payments";
 import { checkAccountingStaff } from "../server/session";
 import { formatMinor } from "../utils/money";
+import { PAYMENT_STATUS_LABEL } from "../utils/payment-status";
 import { InvoiceDetail } from "./invoice-detail";
 import { PaymentsToApprove } from "./payment-decision";
 
@@ -29,8 +30,6 @@ const ACCESS_MESSAGES = {
   403: "Your account may not see invoices. Ask an administrator for the accountant role.",
   503: "Your login cannot be checked right now. Reload the page in a moment.",
 };
-
-const PAYMENT_LABEL = { open: "Open", paid: "Paid", refunded: "Refunded" };
 
 type Search = { orderId?: string; invoice?: string };
 
@@ -262,7 +261,7 @@ async function InvoicesContent({
                       </td>
                       <td className="py-2 pr-4 font-mono">{invoice.orderId}</td>
                       <td className="py-2 pr-4">
-                        {PAYMENT_LABEL[invoice.paymentStatus]}
+                        {PAYMENT_STATUS_LABEL[invoice.paymentStatus]}
                       </td>
                       <td className="py-2 text-right tabular-nums">
                         {formatMinor(invoice.grossTotalMinor, invoice.currency)}
